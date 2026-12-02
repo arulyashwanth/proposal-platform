@@ -44,12 +44,15 @@ export default function HardwareSetLibraryPage() {
             basePrice: 1250.0 + idx * 250.0,
             currency: 'AED',
             products: ['1', '2', '3'],
-            supplierId: '1',
-            supplierName: isHybrid ? 'Mekatron Custom Hybrid' : 'Allegion (Schlage)',
+            supplierId: '',
+            supplierName: isHybrid ? 'Mekatron Custom Hybrid' : 'Hardware Library',
             lastUpdated: new Date().toISOString().split('T')[0],
           };
         });
         setHardwareSets(mapped);
+        setBackendSynced(true);
+      } else if (hwSets) {
+        setHardwareSets([]);
         setBackendSynced(true);
       }
     } catch (e) {

@@ -16,6 +16,8 @@ export default function ProductLibraryPage() {
   const [showAddModal, setShowAddModal] = useState(false);
   const [isSearchingBackend, setIsSearchingBackend] = useState(false);
   const [backendSource, setBackendSource] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
+  const PAGE_SIZE = 100;
 
   // New product form
   const [newProdName, setNewProdName] = useState('');
@@ -34,8 +36,8 @@ export default function ProductLibraryPage() {
           code: p.sku,
           category: p.category,
           description: `${p.name} — High-spec architectural hardware certified for commercial use.`,
-          supplierId: String(p.supplier_id || '1'),
-          supplierName: p.supplier_name || 'Allegion (Schlage)',
+          supplierId: String(p.supplier_id || ''),
+          supplierName: p.supplier_name || 'Supplier',
           unitPrice: p.base_price,
           currency: 'AED',
           availability: 'Available',
@@ -44,6 +46,10 @@ export default function ProductLibraryPage() {
           lastUpdated: new Date().toISOString().split('T')[0],
         }));
         setProducts(mapped);
+        setPage(1);
+        setBackendSource('FastAPI Database');
+      } else if (data) {
+        setProducts([]);
         setBackendSource('FastAPI Database');
       }
     }
@@ -63,8 +69,8 @@ export default function ProductLibraryPage() {
             code: p.sku,
             category: p.category,
             description: `${p.name} — Certified architectural hardware component.`,
-            supplierId: String(p.supplier_id || '1'),
-            supplierName: p.supplier_name || 'Allegion (Schlage)',
+            supplierId: String(p.supplier_id || ''),
+            supplierName: p.supplier_name || 'Supplier',
             unitPrice: p.base_price,
             currency: 'AED',
             availability: 'Available',
@@ -73,6 +79,7 @@ export default function ProductLibraryPage() {
             lastUpdated: new Date().toISOString().split('T')[0],
           }))
         );
+        setPage(1);
       }
       return;
     }
@@ -81,16 +88,16 @@ export default function ProductLibraryPage() {
       setIsSearchingBackend(true);
       const res = await api.searchProducts(query, categoryFilter !== 'All' ? categoryFilter : undefined);
       setIsSearchingBackend(false);
-      if (res && res.matched_products && res.matched_products.length > 0) {
+      if (res && res.matched_products) {
         const searchResults: Product[] = res.matched_products.map((mp: any) => ({
           id: String(mp.metadata?.product_id || Math.random()),
           name: mp.metadata?.name || mp.content,
           code: mp.metadata?.sku || 'SKU-GEN',
           category: mp.metadata?.category || 'Hardware',
           description: mp.content,
-          supplierId: String(mp.metadata?.supplier_id || '1'),
-          supplierName: 'Certified Supplier',
-          unitPrice: mp.metadata?.base_price || 150.0,
+          supplierId: String(mp.metadata?.supplier_id || ''),
+          supplierName: mp.metadata?.supplier_name || 'Supplier',
+          unitPrice: mp.metadata?.base_price || 0,
           currency: 'AED',
           availability: 'Available',
           status: 'Active',
@@ -98,6 +105,7 @@ export default function ProductLibraryPage() {
           lastUpdated: new Date().toISOString().split('T')[0],
         }));
         setProducts(searchResults);
+        setPage(1);
         setBackendSource(`Search (${res.search_mode})`);
       }
     }
@@ -119,8 +127,8 @@ export default function ProductLibraryPage() {
       code: newProdSku,
       category: newProdCategory,
       description: `${newProdName} — Newly registered architectural hardware.`,
-      supplierId: '1',
-      supplierName: 'Allegion (Schlage)',
+      supplierId: '',
+      supplierName: 'Custom Entry',
       unitPrice: parseFloat(newProdPrice) || 0,
       currency: 'AED',
       availability: 'Available',
@@ -144,6 +152,8 @@ export default function ProductLibraryPage() {
       (categoryFilter === 'All' || p.category === categoryFilter)
     );
   });
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const paginated = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
   return (
     <AppShell
@@ -207,7 +217,14 @@ export default function ProductLibraryPage() {
               </tr>
             </TableHead>
             <TableBody>
-              {filtered.map((p) => (
+              {paginated.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={8} className="text-center py-8 text-slate-400">
+                    No products found.
+                  </TableCell>
+                </TableRow>
+              ) : (
+                paginated.map((p) => (
                 <TableRow key={p.id}>
                   <TableCell>
                     <span className="font-medium text-slate-800">{p.name}</span>
@@ -236,9 +253,19 @@ export default function ProductLibraryPage() {
                     </Button>
                   </TableCell>
                 </TableRow>
-              ))}
+              )))}
             </TableBody>
           </Table>
+          <div className="px-5 py-3 border-t border-slate-100 bg-slate-50 flex items-center justify-between text-xs text-slate-500">
+            <span>
+              Showing {filtered.length === 0 ? 0 : (page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, filtered.length)} of {filtered.length.toLocaleString()} products
+            </span>
+            <div className="flex items-center gap-2">
+              <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>Prev</Button>
+              <span>Page {page} of {totalPages}</span>
+              <Button size="sm" variant="outline" disabled={page >= totalPages} onClick={() => setPage((p) => Math.min(totalPages, p + 1))}>Next</Button>
+            </div>
+          </div>
         </Card>
       </div>
 
@@ -280,7 +307,7 @@ export default function ProductLibraryPage() {
             <input
               type="text"
               className="w-full border border-slate-200 rounded px-3 py-2 text-sm focus:outline-none focus:border-blue-500"
-              placeholder="e.g. ASSA ABLOY High Security Strike"
+              placeholder="e.g. Heavy Duty Cylinder Lock"
               value={newProdName}
               onChange={(e) => setNewProdName(e.target.value)}
             />

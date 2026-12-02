@@ -57,32 +57,7 @@ export default function NewProjectPage() {
     }));
   }, []);
 
-  const [uploadedFiles, setUploadedFiles] = useState<ProjectDocument[]>([
-    {
-      id: 'doc-init-1',
-      filename: 'Architecture_A102.pdf',
-      type: 'PDF',
-      size: 4200000,
-      uploadDate: '2026-08-28',
-      uploadedBy: 'Sarah Mitchell',
-      status: 'Processed',
-      usedInProject: true,
-      detectedItemsCount: 12,
-      pageCount: 24,
-    },
-    {
-      id: 'doc-init-2',
-      filename: 'Door_Schedule.pdf',
-      type: 'PDF',
-      size: 1800000,
-      uploadDate: '2026-08-28',
-      uploadedBy: 'Sarah Mitchell',
-      status: 'Processed',
-      usedInProject: true,
-      detectedItemsCount: 48,
-      pageCount: 8,
-    },
-  ]);
+  const [uploadedFiles, setUploadedFiles] = useState<ProjectDocument[]>([]);
 
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [analysisProgress, setAnalysisProgress] = useState(0);
@@ -168,13 +143,13 @@ export default function NewProjectPage() {
       ]);
 
       // Create Project and redirect
-      const newProjectId = `proj-${generateId()}`;
+      const newProjectId = backendEnquiryId ? `enq-${backendEnquiryId}` : `proj-${generateId()}`;
       const newProj = {
         id: newProjectId,
         backendEnquiryId: backendEnquiryId,
-        name: formData.name || 'Downtown Dubai Commercial Tower',
+        name: formData.name || `${formData.projectType} Project`,
         reference: formData.reference,
-        customer: formData.customer || 'Emaar Properties PJSC',
+        customer: formData.customer || 'Client',
         projectType: formData.projectType,
         stage: formData.stage,
         status: 'Requirement Review' as const,
@@ -185,41 +160,17 @@ export default function NewProjectPage() {
         createdAt: new Date().toISOString().split('T')[0],
         updatedAt: new Date().toISOString().split('T')[0],
         estimatedDoorQuantity: 48,
-        totalValue: 134880,
+        totalValue: 0,
         description: formData.description,
         requirements: [
-          { id: 'nreq1', label: 'Fire Rating', key: 'fireRating', value: '120 minutes', confidence: 'High' as const, source: 'Specification.pdf', page: 12, status: 'Needs Review' as const, isEdited: false },
-          { id: 'nreq2', label: 'Door Type', key: 'doorType', value: 'Internal', confidence: 'High' as const, source: 'Door Schedule.pdf', page: 4, status: 'Needs Review' as const, isEdited: false },
-          { id: 'nreq3', label: 'Security Level', key: 'securityLevel', value: 'High', confidence: 'Medium' as const, source: 'Specification.pdf', page: 18, status: 'Needs Review' as const, isEdited: false },
-          { id: 'nreq4', label: 'Finish', key: 'finish', value: 'Stainless Steel', confidence: 'Medium' as const, source: 'Drawing.pdf', page: 6, status: 'Needs Review' as const, isEdited: false },
-          { id: 'nreq5', label: 'Estimated Door Quantity', key: 'doorQuantity', value: '48 doors', confidence: 'High' as const, source: 'Door Schedule.pdf', page: 4, status: 'Confirmed' as const, isEdited: false },
+          { id: 'nreq1', label: 'Fire Rating', key: 'fireRating', value: '120 minutes', confidence: 'High' as const, source: 'Project Input', status: 'Needs Review' as const, isEdited: false },
+          { id: 'nreq2', label: 'Door Type', key: 'doorType', value: 'Main Entry', confidence: 'High' as const, source: 'Project Input', status: 'Needs Review' as const, isEdited: false },
+          { id: 'nreq3', label: 'Security Level', key: 'securityLevel', value: 'High', confidence: 'Medium' as const, source: 'Project Input', status: 'Needs Review' as const, isEdited: false },
+          { id: 'nreq4', label: 'Finish', key: 'finish', value: 'Stainless Steel', confidence: 'Medium' as const, source: 'Project Input', status: 'Needs Review' as const, isEdited: false },
+          { id: 'nreq5', label: 'Estimated Door Quantity', key: 'doorQuantity', value: '48 doors', confidence: 'High' as const, source: 'Project Input', status: 'Confirmed' as const, isEdited: false },
         ],
         documents: uploadedFiles,
-        recommendations: [
-          {
-            id: 'nrec1',
-            doorSetId: 'ds1',
-            doorSetCode: 'DS-001',
-            doorSetName: 'HS-Commercial-MainEntry (120min High Security)',
-            matchScore: 96,
-            isRecommended: true,
-            reasons: [
-              { label: 'Matches project type (Commercial)', matched: true },
-              { label: 'Meets 120-minute fire rating requirement (BS EN 1634)', matched: true },
-              { label: 'Available in approved library', matched: true },
-              { label: 'Supplier pricing available in AED', matched: true },
-            ],
-            aiExplanation: 'Recommended based on 120-minute fire rating and high security specification.',
-            sources: [{ id: 's1', label: 'Specification.pdf — Page 12', type: 'Document' as const }],
-            products: [
-              { productId: '3', productCode: 'SCH-L9453-619', productName: 'Schlage L Series High Security Mortise Lock', quantity: 48, unitPrice: 360, supplierId: '1', supplierName: 'Allegion (Schlage)', availability: 'Available' },
-              { productId: '5', productCode: 'AA-DC400-BC', productName: 'ASSA ABLOY DC400 Overhead Door Closer', quantity: 48, unitPrice: 195, supplierId: '2', supplierName: 'ASSA ABLOY', availability: 'Available' },
-              { productId: '6', productCode: 'AA-HG-BB1279', productName: 'ASSA ABLOY Cam Motion Concealed Hinge', quantity: 144, unitPrice: 22, supplierId: '2', supplierName: 'ASSA ABLOY', availability: 'Available' },
-              { productId: '8', productCode: 'AA-PB3600', productName: 'ASSA ABLOY Touch-Bar Panic Exit Device (36")', quantity: 48, unitPrice: 275, supplierId: '2', supplierName: 'ASSA ABLOY', availability: 'Available' },
-            ],
-            status: 'Pending' as const,
-          },
-        ],
+        recommendations: [],
         selectedProducts: [],
         analysisCompleted: true,
         requirementsConfirmed: false,

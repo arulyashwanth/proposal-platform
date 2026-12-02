@@ -25,6 +25,19 @@ export interface ApiSupplier {
   name: string;
   contact?: string | null;
   product_count?: number;
+  latest_effective_date?: string | null;
+}
+
+export interface ApiKnowledgeDocument {
+  id: string;
+  filename: string;
+  supplier: string;
+  type: string;
+  category: string;
+  size: number;
+  uploadDate: string;
+  status: string;
+  rowsExtracted: number;
 }
 
 export interface ApiHardwareSet {
@@ -126,6 +139,7 @@ export interface QuotationDraftResult {
   quotation_draft: {
     ai_status?: string;
     mode?: string;
+    llm_note?: string;
     product_selection: Array<{
       product_id: number;
       product_name: string;
@@ -176,10 +190,11 @@ async function fetchJson<T>(endpoint: string, options?: RequestInit): Promise<T 
 
 export const api = {
   // Products
-  async getProducts(category?: string, supplierId?: number): Promise<ApiProduct[] | null> {
+  async getProducts(category?: string, supplierId?: number, limit?: number): Promise<ApiProduct[] | null> {
     const params = new URLSearchParams();
     if (category && category !== 'All') params.append('category', category);
     if (supplierId) params.append('supplier_id', String(supplierId));
+    if (limit) params.append('limit', String(limit));
     const qs = params.toString() ? `?${params.toString()}` : '';
     return fetchJson<ApiProduct[]>(`/api/products${qs}`);
   },
@@ -238,6 +253,10 @@ export const api = {
     return fetchJson<{ door_forms: ApiDoorForm[]; count: number }>('/api/libraries/door-sets');
   },
 
+  async getKnowledgeDocuments(): Promise<{ documents: ApiKnowledgeDocument[]; count: number } | null> {
+    return fetchJson<{ documents: ApiKnowledgeDocument[]; count: number }>('/api/libraries/documents');
+  },
+
   // Enquiries / Projects
   async createEnquiry(data: { project_type: string; stage: string; requirements?: any; client_name?: string }) {
     return fetchJson<{ project_id: number; enquiry_id: number; project_name: string }>('/api/enquiries/create', {
@@ -260,10 +279,14 @@ export const api = {
   },
 
   // Quotations & Pricing Engine
-  async generateQuotation(enquiryId: number, generateType = 'full'): Promise<QuotationDraftResult | null> {
+  async generateQuotation(
+    enquiryId: number,
+    generateType = 'full',
+    requirements?: Record<string, any>
+  ): Promise<QuotationDraftResult | null> {
     return fetchJson<QuotationDraftResult>('/api/quotations/generate', {
       method: 'POST',
-      body: JSON.stringify({ enquiry_id: enquiryId, generate_type: generateType }),
+      body: JSON.stringify({ enquiry_id: enquiryId, generate_type: generateType, requirements }),
     });
   },
 

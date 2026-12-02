@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useReducer, useCallback } from 'react';
+import React, { createContext, useContext, useReducer, useCallback, useEffect } from 'react';
 import {
   Project,
   ProjectRequirement,
@@ -11,13 +11,15 @@ import {
   PricingSummary,
   RequirementStatus,
 } from '@/types';
-import {
-  mockProjects,
-  mockNotifications,
-  mockAuditLog,
-  currentUser,
-} from '@/mock';
+import { api } from '@/lib/api';
 import { calculatePricingTotals, generateId } from '@/lib/utils';
+
+const currentUser = {
+  id: 'u1',
+  name: 'Proposal Estimator',
+  email: 'estimator@mekatron.ae',
+  role: 'Proposal Manager' as const,
+};
 
 // ============================================================
 // State Shape
@@ -34,6 +36,7 @@ interface AppState {
 // Actions
 // ============================================================
 type Action =
+  | { type: 'SET_PROJECTS'; payload: Project[] }
   | { type: 'CREATE_PROJECT'; payload: Project }
   | { type: 'UPDATE_PROJECT'; payload: { id: string; updates: Partial<Project> } }
   | { type: 'CONFIRM_REQUIREMENT'; payload: { projectId: string; requirementId: string } }
@@ -77,6 +80,12 @@ function recalcPricing(project: Project): PricingSummary {
 
 function reducer(state: AppState, action: Action): AppState {
   switch (action.type) {
+    case 'SET_PROJECTS': {
+      const existingIds = new Set(state.projects.map((p) => p.backendEnquiryId).filter(Boolean));
+      const newOnes = action.payload.filter((p) => !p.backendEnquiryId || !existingIds.has(p.backendEnquiryId));
+      return { ...state, projects: [...state.projects, ...newOnes] };
+    }
+
     case 'CREATE_PROJECT':
       return { ...state, projects: [...state.projects, action.payload] };
 
@@ -295,15 +304,95 @@ interface AppContextValue {
 const AppContext = createContext<AppContextValue | null>(null);
 
 const initialState: AppState = {
-  projects: mockProjects,
-  notifications: mockNotifications,
-  auditLog: mockAuditLog,
+  projects: [],
+  notifications: [],
+  auditLog: [],
   sidebarCollapsed: false,
   aiAssistantOpen: false,
 };
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [state, dispatch] = useReducer(reducer, initialState);
+
+  useEffect(() => {
+    let active = true;
+    async function hydrateFromBackend() {
+      const enquiries = await api.getEnquiries();
+      if (!active || !enquiries || enquiries.length === 0) return;
+
+      const mapped: Project[] = enquiries.map((e: any) => {
+        const items: SelectedProduct[] = (e.latest_quotation?.items || []).map((it: any) => ({
+          productId: String(it.product_id),
+          productCode: it.sku || '',
+          productName: it.product_name || '',
+          description: it.product_name || '',
+          quantity: it.quantity || 1,
+          unitPrice: it.unit_price || 0,
+          currency: 'AED',
+          supplierId: String(it.supplier_id || ''),
+          supplierName: it.supplier_name || 'Supplier',
+          availability: 'Available',
+          status: 'Included' as const,
+        }));
+        const totals = calculatePricingTotals(
+          items.map((p) => ({ quantity: p.quantity, unitPrice: p.unitPrice })),
+          5,
+          5,
+          0
+        );
+        const created = (e.created_at || new Date().toISOString()).split('T')[0].split(' ')[0];
+        return {
+          id: `enq-${e.id}`,
+          backendEnquiryId: e.id,
+          name: e.project_name || `Enquiry #${e.id}`,
+          reference: `ENQ-${String(e.id).padStart(4, '0')}`,
+          customer: (e.project_name || '').split('—')[0]?.trim() || 'Client',
+          projectType: e.project_type || 'Commercial',
+          stage: e.stage || 'Tender',
+          status: e.latest_quotation?.user_approved
+            ? 'Approved'
+            : e.latest_quotation
+            ? 'Proposal Draft'
+            : 'Requirement Review',
+          location: 'UAE',
+          expectedSubmissionDate: created,
+          owner: currentUser.name,
+          ownerId: currentUser.id,
+          createdAt: created,
+          updatedAt: created,
+          estimatedDoorQuantity: 48,
+          totalValue: e.latest_quotation?.total_price || totals.finalTotal,
+          description: '',
+          requirements: [
+            { id: `req-${e.id}-1`, label: 'Fire Rating', key: 'fireRating', value: '120 minutes', confidence: 'High', source: 'Project Input', status: 'Confirmed', isEdited: false },
+            { id: `req-${e.id}-2`, label: 'Door Type', key: 'doorType', value: 'Main Entry', confidence: 'High', source: 'Project Input', status: 'Confirmed', isEdited: false },
+            { id: `req-${e.id}-3`, label: 'Security Level', key: 'securityLevel', value: 'High', confidence: 'High', source: 'Project Input', status: 'Confirmed', isEdited: false },
+            { id: `req-${e.id}-4`, label: 'Estimated Door Quantity', key: 'doorQuantity', value: '48 doors', confidence: 'High', source: 'Project Input', status: 'Confirmed', isEdited: false },
+          ],
+          documents: [],
+          recommendations: [],
+          selectedProducts: items,
+          pricing: items.length > 0 ? {
+            ...totals,
+            discountPercent: 5,
+            taxPercent: 5,
+            otherCosts: 0,
+            otherCostsDescription: 'Installation & site survey allowance',
+            currency: 'AED',
+            isApproved: Boolean(e.latest_quotation?.user_approved),
+          } : undefined,
+          analysisCompleted: true,
+          requirementsConfirmed: true,
+          pricingApproved: Boolean(e.latest_quotation?.user_approved),
+        };
+      });
+      dispatch({ type: 'SET_PROJECTS', payload: mapped });
+    }
+    hydrateFromBackend();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const getProject = useCallback(
     (id: string) => state.projects.find((p) => p.id === id),

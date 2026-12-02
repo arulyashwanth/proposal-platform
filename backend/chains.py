@@ -54,8 +54,38 @@ def generate_rule_based_fallback_draft(
     # Door count estimation
     door_count = int(customer_specs.get("door_count", 48) if isinstance(customer_specs, dict) else 48)
 
-    # Pick representative products
-    for prod in products[:4]:
+    # Pick representative products (preferring non-zero priced items matching requirement keywords)
+    priced_products = [p for p in products if float(p.get("price") or 0) > 0]
+    candidate_pool = priced_products if priced_products else products
+
+    req_text = f"{project_type} {hardware_requirements} {customer_specs}".lower()
+    keywords = [w for w in ("cylinder", "lock", "handle", "lever", "hinge", "panic", "emergency", "deadbolt", "closer", "stainless", "black") if w in req_text]
+    if keywords:
+        scored = sorted(
+            candidate_pool,
+            key=lambda p: sum(1 for kw in keywords if kw in str(p.get("name", "")).lower()),
+            reverse=True,
+        )
+        candidate_pool = scored
+
+    # Ensure supplier diversity across top 4 picks when possible
+    chosen = []
+    seen_suppliers = set()
+    for prod in candidate_pool:
+        sup = prod.get("supplier_id")
+        if sup not in seen_suppliers:
+            chosen.append(prod)
+            seen_suppliers.add(sup)
+        if len(chosen) >= 4:
+            break
+    if len(chosen) < 4:
+        for prod in candidate_pool:
+            if prod not in chosen:
+                chosen.append(prod)
+            if len(chosen) >= 4:
+                break
+
+    for prod in chosen:
         qty = door_count if "Hinge" not in prod["name"] else door_count * 3
         price = float(prod.get("price", 0.0))
         selected.append({
@@ -134,6 +164,39 @@ def get_quotation_chain():
     return prompt | llm | parser
 
 
+def _generate_with_openai(
+    project_type: str,
+    hardware_requirements: dict,
+    customer_specs: dict,
+    prompt_products: list,
+) -> dict:
+    """Call OpenAI Chat Completions directly with JSON output."""
+    import json
+    from openai import OpenAI
+
+    client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
+    model_name = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
+    prompt_text = (
+        "You are an AI Proposal Preparation Assistant for Mekatron.\n"
+        "Generate a JSON quotation draft using ONLY products from Available Products.\n"
+        "Use AED (United Arab Emirates Dirhams) for all currency formatting, not $.\n\n"
+        f"Project Type: {project_type}\n"
+        f"Hardware Requirements: {hardware_requirements}\n"
+        f"Customer Specs: {customer_specs}\n"
+        f"Available Products: {prompt_products}\n\n"
+        'Return a JSON object with keys: "product_selection" (list of {product_id, product_name, quantity, unit_price}), '
+        '"pricing" ({material_cost, labor_cost, markup, total_price}), and "quotation_draft" (string summary in AED).'
+    )
+    resp = client.chat.completions.create(
+        model=model_name,
+        temperature=0.3,
+        response_format={"type": "json_object"},
+        messages=[{"role": "user", "content": prompt_text}],
+    )
+    data = json.loads(resp.choices[0].message.content)
+    return {**data, "ai_status": "success", "mode": f"openai_llm ({model_name})"}
+
+
 def generate_quotation_draft(
     project_type: str,
     hardware_requirements: dict,
@@ -141,30 +204,40 @@ def generate_quotation_draft(
     available_products: list = None,
 ) -> dict:
     """
-    Invoke Claude to generate a quotation draft, with automatic fallback for smooth demo.
+    Invoke OpenAI (or Claude if OpenAI is unavailable) to generate a quotation draft,
+    with automatic fallback to rule_based_engine.
     """
-    if not is_anthropic_available():
-        return generate_rule_based_fallback_draft(
-            project_type, hardware_requirements, customer_specs, available_products
-        )
+    priced = [p for p in (available_products or []) if float(p.get("price") or 0) > 0]
+    prompt_products = (priced or available_products or [])[:50]
+    errors = []
 
-    try:
-        chain = get_quotation_chain()
-        result = chain.invoke({
-            "project_type": project_type,
-            "hardware_requirements": str(hardware_requirements),
-            "customer_specs": str(customer_specs),
-            "available_products": str(available_products or []),
-        })
-        return {**result, "ai_status": "success", "mode": "claude_llm"}
+    if is_openai_available():
+        try:
+            return _generate_with_openai(
+                project_type, hardware_requirements, customer_specs, prompt_products
+            )
+        except Exception as e:
+            errors.append(f"OpenAI: {str(e)[:120]}")
 
-    except Exception as e:
-        # Gracefully degrade to intelligent rule-based draft
-        fallback = generate_rule_based_fallback_draft(
-            project_type, hardware_requirements, customer_specs, available_products
-        )
-        fallback["llm_note"] = f"Generated via rule-based engine (LLM notice: {str(e)[:100]})"
-        return fallback
+    if is_anthropic_available():
+        try:
+            chain = get_quotation_chain()
+            result = chain.invoke({
+                "project_type": project_type,
+                "hardware_requirements": str(hardware_requirements),
+                "customer_specs": str(customer_specs),
+                "available_products": str(prompt_products),
+            })
+            return {**result, "ai_status": "success", "mode": "claude_llm"}
+        except Exception as e:
+            errors.append(f"Anthropic: {str(e)[:120]}")
+
+    fallback = generate_rule_based_fallback_draft(
+        project_type, hardware_requirements, customer_specs, available_products
+    )
+    if errors:
+        fallback["llm_note"] = f"Generated via rule-based engine ({' | '.join(errors)})"
+    return fallback
 
 
 # ─── Embedding Helper (OpenAI, with fallback flag) ────────────────────────────

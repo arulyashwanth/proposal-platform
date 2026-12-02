@@ -20,7 +20,7 @@ export default function ProposalPreparationPage() {
   const [isSubmitted, setIsSubmitted] = useState(project?.status === 'Submitted' || project?.status === 'Approval');
   const [showEditModal, setShowEditModal] = useState(false);
   const [executiveSummary, setExecutiveSummary] = useState(
-    `Artibits Proposal Platform is pleased to submit this comprehensive architectural proposal for ${project?.name || 'Downtown Dubai Tower'}. This proposal encompasses 48 certified commercial fire door assemblies engineered to meet 120-minute fire resistance, high-security ironmongery standards, and satin stainless steel architectural finishes.`
+    `Artibits Proposal Platform is pleased to submit this comprehensive architectural proposal for ${project?.name || 'this project'}.`
   );
 
   if (!project) return null;

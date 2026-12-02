@@ -9,23 +9,7 @@ import {
   DollarSign, AlertTriangle, CheckCircle2, RefreshCw, Plus, Trash2,
   FileText, ArrowRight, ShieldAlert, Check, TrendingUp, Sparkles
 } from 'lucide-react';
-import { api, PricingOptimizationResult } from '@/lib/api';
-
-// Dataset product catalog for Add-Product modal
-const CATALOG_PRODUCTS = [
-  { id: '1',  name: 'Schlage B60N Heavy Duty Deadbolt',                   code: 'SCH-B60N-619',   supplierId: '1', supplierName: 'Allegion (Schlage)', unitPrice: 89.5,  description: 'ANSI Grade 1 single cylinder heavy duty commercial deadbolt.', availability: 'Available' },
-  { id: '2',  name: 'Schlage ND Series Commercial Lever',                  code: 'SCH-ND80-619',   supplierId: '1', supplierName: 'Allegion (Schlage)', unitPrice: 130,   description: 'Vandlgard cylindrical lever lockset for high-traffic facilities.', availability: 'Available' },
-  { id: '3',  name: 'Schlage L Series High Security Mortise Lock',         code: 'SCH-L9453-619',  supplierId: '1', supplierName: 'Allegion (Schlage)', unitPrice: 360,   description: 'Extra heavy-duty commercial mortise lockset.', availability: 'Available' },
-  { id: '4',  name: 'Schlage AD300 Networked Electronic Lock',             code: 'SCH-AD300-ACC',  supplierId: '1', supplierName: 'Allegion (Schlage)', unitPrice: 695,   description: 'Access Control RFID electronic lock for access-controlled doors.', availability: 'Available' },
-  { id: '5',  name: 'ASSA ABLOY DC400 Overhead Door Closer',               code: 'AA-DC400-BC',    supplierId: '2', supplierName: 'ASSA ABLOY',         unitPrice: 195,   description: 'Rack and pinion overhead door closer with backcheck.', availability: 'Available' },
-  { id: '6',  name: 'ASSA ABLOY Cam Motion Concealed Hinge',               code: 'AA-HG-BB1279',   supplierId: '2', supplierName: 'ASSA ABLOY',         unitPrice: 22,    description: 'Heavy duty ball bearing architectural stainless steel hinge.', availability: 'Available' },
-  { id: '7',  name: 'ASSA ABLOY FS700 Intumescent Fire Seal',              code: 'AA-FS-700',      supplierId: '2', supplierName: 'ASSA ABLOY',         unitPrice: 28,    description: 'Intumescent fire seal for 120-minute rated door frames.', availability: 'Available' },
-  { id: '8',  name: 'ASSA ABLOY Touch-Bar Panic Exit Device (36")',        code: 'AA-PB3600',      supplierId: '2', supplierName: 'ASSA ABLOY',         unitPrice: 275,   description: 'Architectural rim exit touch-bar panic device EN 1125.', availability: 'Available' },
-  { id: '9',  name: 'Generic Ball Bearing Butt Hinge 4"',                  code: 'GEN-BBH-4X4',    supplierId: '1', supplierName: 'Allegion (Schlage)', unitPrice: 18,    description: 'Grade 304 stainless steel ball bearing hinge.', availability: 'Available' },
-  { id: '10', name: 'Heavy Duty Architectural Surface Bolt 8"',            code: 'GEN-SB-HVY',     supplierId: '1', supplierName: 'Allegion (Schlage)', unitPrice: 16,    description: 'Satin chrome heavy duty flush bolt.', availability: 'Available' },
-  { id: '11', name: 'DORMA TS93 Premium Overhead Door Closer',             code: 'DOR-TS93-SIL',   supplierId: '3', supplierName: 'DORMA Gulf',          unitPrice: 220,   description: 'Premium overhead cam door closer with silver finish.', availability: 'Available' },
-  { id: '12', name: 'DORMA PHA 2000 Concealed Door Hinge',                 code: 'DOR-PHA-2000',   supplierId: '3', supplierName: 'DORMA Gulf',          unitPrice: 35,    description: 'Concealed architectural hinge for flush door installations.', availability: 'Available' },
-];
+import { api, ApiProduct, PricingOptimizationResult } from '@/lib/api';
 
 export default function PricingWorkspacePage() {
   const params = useParams();
@@ -35,9 +19,49 @@ export default function PricingWorkspacePage() {
   const { dispatch, logAudit } = useApp();
 
   const [showAddProductModal, setShowAddProductModal] = useState(false);
-  const [selectedAddProductId, setSelectedAddProductId] = useState(CATALOG_PRODUCTS[0].id);
+  const [catalogProducts, setCatalogProducts] = useState<ApiProduct[]>([]);
+  const [productSearch, setProductSearch] = useState('');
+  const [selectedAddProductId, setSelectedAddProductId] = useState('');
   const [optimizerResult, setOptimizerResult] = useState<PricingOptimizationResult | null>(null);
   const [isOptimizing, setIsOptimizing] = useState(false);
+
+  // Load real products from backend for Add-Product modal
+  useEffect(() => {
+    async function loadCatalog() {
+      const res = await api.getProducts(undefined, undefined, 200);
+      if (res && res.length > 0) {
+        setCatalogProducts(res);
+        setSelectedAddProductId(String(res[0].id));
+      }
+    }
+    loadCatalog();
+  }, []);
+
+  const handleCatalogSearch = async (q: string) => {
+    setProductSearch(q);
+    if (q.trim().length >= 2) {
+      const res = await api.searchProducts(q.trim());
+      if (res?.matched_products) {
+        const mapped: ApiProduct[] = res.matched_products.map((mp: any) => ({
+          id: mp.metadata?.product_id,
+          name: mp.metadata?.name || mp.content,
+          sku: mp.metadata?.sku || '',
+          category: mp.metadata?.category || 'Hardware',
+          supplier_id: mp.metadata?.supplier_id ?? null,
+          supplier_name: mp.metadata?.supplier_name || 'Supplier',
+          base_price: mp.metadata?.base_price || 0,
+        }));
+        setCatalogProducts(mapped);
+        if (mapped.length > 0) setSelectedAddProductId(String(mapped[0].id));
+      }
+    } else if (!q.trim()) {
+      const res = await api.getProducts(undefined, undefined, 200);
+      if (res && res.length > 0) {
+        setCatalogProducts(res);
+        setSelectedAddProductId(String(res[0].id));
+      }
+    }
+  };
 
   // Sync with backend pricing optimizer
   useEffect(() => {
@@ -135,20 +159,20 @@ export default function PricingWorkspacePage() {
   };
 
   const handleAddProduct = () => {
-    const prod = CATALOG_PRODUCTS.find((p) => p.id === selectedAddProductId);
+    const prod = catalogProducts.find((p) => String(p.id) === selectedAddProductId);
     if (!prod) return;
 
     const newProd = {
-      productId: prod.id,
-      productCode: prod.code,
+      productId: String(prod.id),
+      productCode: prod.sku,
       productName: prod.name,
-      description: prod.description,
+      description: prod.name,
       quantity: 48,
-      supplierId: prod.supplierId,
-      supplierName: prod.supplierName,
-      unitPrice: prod.unitPrice,
+      supplierId: String(prod.supplier_id || ''),
+      supplierName: prod.supplier_name || 'Supplier',
+      unitPrice: prod.base_price || 0,
       currency: 'AED',
-      availability: prod.availability,
+      availability: 'Available' as const,
       status: 'Included' as const,
     };
 
@@ -167,18 +191,6 @@ export default function PricingWorkspacePage() {
 
   return (
     <div className="space-y-6">
-      {/* Price Outdated Warning Banner */}
-      <Alert variant="warning" title="Trade Supplier Price Notice">
-        <div className="flex items-center justify-between">
-          <span>
-            ⚠ <strong>Allegion UAE</strong> price list (v2026.Q3-AED) was last updated 45 days ago. Margin optimizer actively uses current catalog rates.
-          </span>
-          <Button size="sm" variant="outline" className="ml-4 shrink-0 text-xs" onClick={() => router.push('/knowledge/suppliers')}>
-            Review Price Source
-          </Button>
-        </div>
-      </Alert>
-
       {optimizerResult && optimizerResult.recommendations && optimizerResult.recommendations.length > 0 && (
         <Alert variant="info" title="FastAPI Margin & Volume Discount Intelligence">
           <div className="text-xs space-y-1">
@@ -368,15 +380,25 @@ export default function PricingWorkspacePage() {
       >
         <div className="p-6 space-y-4">
           <div>
-            <label className="text-xs font-semibold text-slate-500 uppercase">Select Product</label>
+            <label className="text-xs font-semibold text-slate-500 uppercase">Search Catalog</label>
+            <input
+              type="text"
+              placeholder="Search SKU or product name..."
+              value={productSearch}
+              onChange={(e) => handleCatalogSearch(e.target.value)}
+              className="w-full h-9 border border-slate-300 rounded px-3 text-sm mt-1 focus:outline-none focus:ring-2 focus:ring-blue-500"
+            />
+          </div>
+          <div>
+            <label className="text-xs font-semibold text-slate-500 uppercase">Select Product ({catalogProducts.length} shown)</label>
             <select
               value={selectedAddProductId}
               onChange={(e) => setSelectedAddProductId(e.target.value)}
               className="w-full h-9 border border-slate-300 rounded px-3 text-sm mt-1 focus:outline-none focus:ring-2 focus:ring-blue-500"
             >
-              {CATALOG_PRODUCTS.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name} ({p.code}) — {formatCurrency(p.unitPrice)} [{p.supplierName}]
+              {catalogProducts.map((p) => (
+                <option key={p.id} value={String(p.id)}>
+                  {p.name} ({p.sku}) — {formatCurrency(p.base_price)} [{p.supplier_name || 'Supplier'}]
                 </option>
               ))}
             </select>

@@ -48,7 +48,6 @@ const TYPE_FILTER_OPTIONS: ('All' | ProjectType)[] = [
   'All', 'Commercial', 'Residential', 'Healthcare', 'Education', 'Industrial', 'Mixed Use', 'Government', 'Hospitality',
 ];
 const STAGE_FILTER_OPTIONS = ['All', 'Design / Specification', 'Tender', 'Job-in-Hand'];
-const OWNER_FILTER_OPTIONS = ['All', 'Sarah Mitchell', 'Tariq Al-Mansoor', 'Fatima Al-Zahra', 'David Chen'];
 
 function ProjectsTable({ projects }: { projects: Project[] }) {
   const getDueBadge = (dateStr: string) => {
@@ -157,7 +156,7 @@ export default function DashboardPage() {
   const [stageFilter, setStageFilter] = React.useState('All');
   const [ownerFilter, setOwnerFilter] = React.useState('All');
 
-  // Summary stats
+  const ownerOptions = ['All', ...Array.from(new Set(projects.map((p) => p.owner).filter(Boolean)))];
   const activeCount = projects.filter((p) => !['Draft', 'Submitted'].includes(p.status)).length;
   const awaitingReviewCount = projects.filter((p) => ['Human Review', 'Requirement Review'].includes(p.status)).length;
   const readyCount = projects.filter((p) => ['Approval', 'Proposal Draft'].includes(p.status)).length;
@@ -194,7 +193,7 @@ export default function DashboardPage() {
         <div className="flex items-start justify-between">
           <div>
             <h2 className="text-xl font-semibold text-slate-800" suppressHydrationWarning>
-              {greeting}, {state.projects[0]?.owner.split(' ')[0] ?? 'Sarah'}.
+              {greeting}, {state.projects[0]?.owner.split(' ')[0] ?? 'Estimator'}.
             </h2>
             <p className="text-sm text-slate-500 mt-1">
               You have {activeCount} active project{activeCount !== 1 ? 's' : ''}
@@ -295,7 +294,7 @@ export default function DashboardPage() {
                   onChange={(e) => setOwnerFilter(e.target.value)}
                   aria-label="Filter by owner"
                 >
-                  {OWNER_FILTER_OPTIONS.map((o) => <option key={o}>{o}</option>)}
+                  {ownerOptions.map((o) => <option key={o}>{o}</option>)}
                 </select>
               </div>
               {(search || statusFilter !== 'All' || typeFilter !== 'All' || stageFilter !== 'All' || ownerFilter !== 'All') && (

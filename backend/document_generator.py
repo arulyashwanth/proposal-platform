@@ -74,7 +74,10 @@ def generate_quotation_html(
     }
 
 
-from fpdf import FPDF
+try:
+    from fpdf import FPDF
+except ImportError:
+    FPDF = object  # type: ignore
 
 class QuotationPDF(FPDF):
     def header(self):

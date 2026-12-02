@@ -12,7 +12,8 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-from sqlalchemy.orm import Session
+from sqlalchemy import func
+from sqlalchemy.orm import Session, joinedload
 from database import engine, get_db
 import models
 from pricing_engine import optimize_pricing, validate_requirements_against_template
@@ -60,6 +61,7 @@ class EnquiryCreate(BaseModel):
 class QuotationGenerate(BaseModel):
     enquiry_id: int
     generate_type: str = "full"
+    requirements: Optional[Dict[str, Any]] = None
 
 class QuotationItemAdd(BaseModel):
     product_id: int
@@ -187,22 +189,50 @@ async def list_enquiries(
     status: Optional[str] = None,
     db: Session = Depends(get_db),
 ):
-    """List all enquiries, optionally filtered by status."""
-    query = db.query(models.Enquiry)
+    """List all enquiries with project and latest quotation summaries."""
+    query = db.query(models.Enquiry).options(
+        joinedload(models.Enquiry.project),
+        joinedload(models.Enquiry.quotations).joinedload(models.Quotation.cost_summary),
+        joinedload(models.Enquiry.quotations).joinedload(models.Quotation.items).joinedload(models.QuotationItem.product).joinedload(models.Product.supplier),
+    )
     if status:
         query = query.filter(models.Enquiry.status == status)
     enquiries = query.order_by(models.Enquiry.id.desc()).all()
-    return [
-        {
+    out = []
+    for e in enquiries:
+        latest_q = max(e.quotations, key=lambda q: q.id) if e.quotations else None
+        q_items = []
+        if latest_q:
+            for item in latest_q.items:
+                q_items.append({
+                    "id": item.id,
+                    "product_id": item.product_id,
+                    "product_name": item.product.name if item.product else "",
+                    "sku": item.product.sku if item.product else "",
+                    "supplier_id": item.product.supplier_id if item.product else None,
+                    "supplier_name": item.product.supplier.name if item.product and item.product.supplier else "Supplier",
+                    "quantity": item.quantity or 1,
+                    "unit_price": float(item.unit_price or 0),
+                })
+        out.append({
             "id": e.id,
             "project_id": e.project_id,
             "project_name": e.project.name if e.project else None,
+            "project_type": e.project.type if e.project else "Commercial",
+            "project_status": e.project.status if e.project else "draft",
+            "created_at": str(e.project.created_at) if e.project and e.project.created_at else None,
             "stage": e.stage,
             "entry_point": e.entry_point,
             "status": e.status,
-        }
-        for e in enquiries
-    ]
+            "latest_quotation": {
+                "id": latest_q.id,
+                "draft_status": latest_q.draft_status,
+                "user_approved": latest_q.user_approved,
+                "total_price": float(latest_q.cost_summary.total_price) if latest_q and latest_q.cost_summary and latest_q.cost_summary.total_price else 0.0,
+                "items": q_items,
+            } if latest_q else None,
+        })
+    return out
 
 
 @app.get("/api/enquiries/{enquiry_id}", tags=["Enquiries"])
@@ -242,57 +272,112 @@ async def generate_quotation(req: QuotationGenerate, db: Session = Depends(get_d
     db.commit()
     db.refresh(new_quotation)
 
-    # Fetch real products for the AI to choose from
-    all_products = db.query(models.Product).all()
+    # Fetch real products (with supplier eager-loaded) and sample across suppliers for balanced AI/fallback selection
+    all_products = (
+        db.query(models.Product)
+        .options(joinedload(models.Product.supplier))
+        .filter(models.Product.base_price > 0)
+        .order_by(models.Product.id)
+        .all()
+    )
+    if not all_products:
+        all_products = db.query(models.Product).options(joinedload(models.Product.supplier)).all()
+
+    # Round-robin across suppliers so AI/fallback gets varied real hardware items
+    by_supplier: Dict[int, list] = {}
+    for p in all_products:
+        by_supplier.setdefault(p.supplier_id or 0, []).append(p)
+    diversified = []
+    buckets = list(by_supplier.values())
+    idx_b = 0
+    while len(diversified) < 60 and any(buckets):
+        b = buckets[idx_b % len(buckets)]
+        if b:
+            diversified.append(b.pop(0))
+        else:
+            buckets.pop(idx_b % len(buckets))
+            continue
+        idx_b += 1
+
     available_products = [
-        {"id": p.id, "name": p.name, "category": p.category, "price": float(p.base_price or 0)}
-        for p in all_products
+        {
+            "id": p.id,
+            "name": p.name,
+            "sku": p.sku,
+            "category": p.category or "Architectural Hardware",
+            "supplier_id": p.supplier_id,
+            "supplier_name": p.supplier.name if p.supplier else "Supplier",
+            "price": float(p.base_price or 0),
+        }
+        for p in diversified
     ]
 
     # Attempt AI generation (gracefully handles credit errors)
     project_type = enquiry.project.type if enquiry.project else "General"
+    reqs = req.requirements or {}
+    door_count = int(reqs.get("doorQuantity") or reqs.get("door_count") or 48)
     ai_result = generate_quotation_draft(
         project_type=project_type,
-        hardware_requirements={"door_type": "Main Entry"},
-        customer_specs={"budget": "standard"},
+        hardware_requirements={
+            "door_type": reqs.get("doorType", "Main Entry"),
+            "fire_rating": reqs.get("fireRating", "120 minutes"),
+            "security_level": reqs.get("securityLevel", "High"),
+            "finish": reqs.get("finish", "Stainless Steel"),
+        },
+        customer_specs={"budget": "standard", "door_count": door_count},
         available_products=available_products,
     )
 
     status = "ai_draft" if ai_result.get("ai_status") == "success" else "manual_required"
     new_quotation.draft_status = status
-    
+
     if status == "ai_draft":
-        # Save AI items to the database
+        enriched_selection = []
+        prod_by_id = {p.id: p for p in all_products}
         for item in ai_result.get("product_selection", []):
             prod_name = str(item.get("product_name", "")).lower()
             prod_id = item.get("id") or item.get("product_id")
-            
+
             # Fuzzy match by name if AI omitted ID
-            if not prod_id:
+            if not prod_id or prod_id not in prod_by_id:
+                prod_id = None
                 for p in all_products:
-                    if p.name.lower() in prod_name or prod_name in p.name.lower():
+                    if p.name and (p.name.lower() in prod_name or prod_name in p.name.lower()):
                         prod_id = p.id
                         break
-            
-            # Fallback to the first product if matching fails
-            if not prod_id and all_products:
-                prod_id = all_products[0].id
-                
-            if prod_id:
-                db_prod = next((p for p in all_products if p.id == prod_id), None)
-                qty = int(item.get("quantity", 1))
-                # Use AI price, or fallback to DB price
-                unit_price = float(item.get("unit_price", db_prod.base_price if db_prod and db_prod.base_price else 0.0))
-                
+
+            if not prod_id and diversified:
+                prod_id = diversified[0].id
+
+            if prod_id and prod_id in prod_by_id:
+                db_prod = prod_by_id[prod_id]
+                qty = max(1, int(item.get("quantity", 1)))
+                db_price = float(db_prod.base_price or 0.0)
+                unit_price = db_price if db_price > 0 else float(item.get("unit_price", 0.0))
+
                 new_item = models.QuotationItem(
                     quotation_id=new_quotation.id,
                     product_id=prod_id,
                     quantity=qty,
                     unit_price=unit_price,
-                    margin=0.20
+                    margin=0.20,
                 )
                 db.add(new_item)
-                
+                enriched_selection.append({
+                    "product_id": db_prod.id,
+                    "product_name": db_prod.name,
+                    "sku": db_prod.sku,
+                    "category": db_prod.category or "Architectural Hardware",
+                    "supplier_id": db_prod.supplier_id,
+                    "supplier_name": db_prod.supplier.name if db_prod.supplier else "Supplier",
+                    "quantity": qty,
+                    "unit_price": unit_price,
+                    "subtotal": round(qty * unit_price, 2),
+                })
+
+        if enriched_selection:
+            ai_result["product_selection"] = enriched_selection
+
         # Save AI cost summary to the database
         pricing = ai_result.get("pricing", {})
         cs = models.CostSummary(
@@ -550,21 +635,28 @@ async def optimize_pricing_endpoint(req: PricingOptimize, db: Session = Depends(
 async def list_products(
     category: Optional[str] = None,
     supplier_id: Optional[int] = None,
+    limit: Optional[int] = None,
+    offset: int = 0,
     db: Session = Depends(get_db),
 ):
-    """List all products with optional filters."""
-    query = db.query(models.Product)
+    """List products with optional filters (eager-loaded supplier)."""
+    query = db.query(models.Product).options(joinedload(models.Product.supplier))
     if category:
         query = query.filter(models.Product.category.ilike(f"%{category}%"))
     if supplier_id:
         query = query.filter(models.Product.supplier_id == supplier_id)
-    products = query.order_by(models.Product.id).all()
+    query = query.order_by(models.Product.id)
+    if offset:
+        query = query.offset(offset)
+    if limit:
+        query = query.limit(limit)
+    products = query.all()
     return [
         {
             "id": p.id,
             "name": p.name,
             "sku": p.sku,
-            "category": p.category,
+            "category": p.category or "Architectural Hardware",
             "supplier_id": p.supplier_id,
             "supplier_name": p.supplier.name if p.supplier else None,
             "base_price": float(p.base_price) if p.base_price else 0.0,
@@ -626,7 +718,7 @@ async def search_products(
             pass  # Fall through to SQL fallback
 
     # ── FALLBACK PATH: SQL keyword search ──
-    sql_query = db.query(models.Product).filter(
+    sql_query = db.query(models.Product).options(joinedload(models.Product.supplier)).filter(
         models.Product.name.ilike(f"%{query}%") |
         models.Product.category.ilike(f"%{query}%") |
         models.Product.sku.ilike(f"%{query}%")
@@ -634,17 +726,18 @@ async def search_products(
     if project_type:
         sql_query = sql_query.filter(models.Product.category.ilike(f"%{project_type}%"))
 
-    products = sql_query.limit(5).all()
+    products = sql_query.limit(25).all()
     matched_products = [
         {
-            "content": f"{p.name} — {p.category} (SKU: {p.sku})",
+            "content": f"{p.name} — {p.category or 'Hardware'} (SKU: {p.sku})",
             "metadata": {
                 "product_id": p.id,
                 "name": p.name,
                 "sku": p.sku,
-                "category": p.category,
+                "category": p.category or "Architectural Hardware",
                 "base_price": float(p.base_price) if p.base_price else 0.0,
                 "supplier_id": p.supplier_id,
+                "supplier_name": p.supplier.name if p.supplier else None,
             },
             "source": "sql_keyword_fallback",
         }
@@ -708,12 +801,73 @@ async def update_product(product_id: int, update: ProductUpdate, db: Session = D
 
 @app.get("/api/suppliers", tags=["Suppliers"])
 async def list_suppliers(db: Session = Depends(get_db)):
-    """List all suppliers."""
+    """List all suppliers with aggregated product counts and latest effective date."""
+    prod_counts = dict(
+        db.query(models.Product.supplier_id, func.count(models.Product.id))
+        .group_by(models.Product.supplier_id)
+        .all()
+    )
+    latest_dates = dict(
+        db.query(models.SupplierPriceList.supplier_id, func.max(models.SupplierPriceList.effective_date))
+        .group_by(models.SupplierPriceList.supplier_id)
+        .all()
+    )
     suppliers = db.query(models.Supplier).order_by(models.Supplier.id).all()
     return [
-        {"id": s.id, "name": s.name, "contact": s.contact, "product_count": len(s.products)}
+        {
+            "id": s.id,
+            "name": s.name,
+            "contact": s.contact,
+            "product_count": prod_counts.get(s.id, 0),
+            "latest_effective_date": str(latest_dates[s.id]) if latest_dates.get(s.id) else None,
+        }
         for s in suppliers
     ]
+
+
+@app.get("/api/libraries/documents", tags=["Knowledge"])
+async def list_knowledge_documents():
+    """Return real supplier price list documents ingested from backend/DATA."""
+    import json
+    import datetime as dt
+    from pathlib import Path
+
+    data_dir = Path(__file__).resolve().parent / "DATA"
+    report_path = data_dir / "extract_report.json"
+    report_map = {}
+    if report_path.exists():
+        try:
+            report_data = json.loads(report_path.read_text(encoding="utf-8"))
+            for sup_name, info in report_data.items():
+                for f in info.get("files", []):
+                    report_map[(sup_name, f.get("file"))] = f
+        except Exception:
+            pass
+
+    docs = []
+    if data_dir.exists():
+        for sup_dir in sorted(d for d in data_dir.iterdir() if d.is_dir()):
+            for fp in sorted(sup_dir.iterdir()):
+                if not fp.is_file():
+                    continue
+                stat = fp.stat()
+                rep = report_map.get((sup_dir.name, fp.name), {})
+                rows_count = rep.get("rows_inserted", 0)
+                status = "Processed" if rep.get("status") == "ok" and rows_count > 0 else (
+                    "Skipped" if rep.get("status") == "skipped" else "Indexed (0 rows)"
+                )
+                docs.append({
+                    "id": f"{sup_dir.name}/{fp.name}",
+                    "filename": fp.name,
+                    "supplier": sup_dir.name,
+                    "type": fp.suffix.lstrip(".").upper(),
+                    "category": "Supplier Price Lists",
+                    "size": stat.st_size,
+                    "uploadDate": dt.date.fromtimestamp(stat.st_mtime).isoformat(),
+                    "status": status,
+                    "rowsExtracted": rows_count,
+                })
+    return {"documents": docs, "count": len(docs)}
 
 
 @app.post("/api/suppliers", tags=["Suppliers"])

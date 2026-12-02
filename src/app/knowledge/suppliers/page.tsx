@@ -26,21 +26,29 @@ export default function SupplierPricesPage() {
     async function loadSuppliers() {
       const data = await api.getSuppliers();
       if (data && data.length > 0) {
-        const mapped: Supplier[] = data.map((s, idx) => ({
-          id: String(s.id),
-          name: s.name,
-          code: s.name.toUpperCase().slice(0, 3) + '-DIR',
-          contactEmail: s.contact || 'sales@supplier.ae',
-          contactPhone: '+971 4 800 5000',
-          priceListVersion: 'v2026.Q3-AED',
-          uploadDate: new Date().toISOString().split('T')[0],
-          lastUpdated: new Date().toISOString().split('T')[0],
-          status: idx === 0 ? 'Outdated' : 'Current',
-          productCount: s.product_count || 120,
-          pendingReviewCount: idx === 0 ? 12 : 0,
-          daysOutdated: idx === 0 ? 45 : 0,
-        }));
+        const mapped: Supplier[] = data.map((s) => {
+          const count = s.product_count ?? 0;
+          const effDate = s.latest_effective_date || new Date().toISOString().split('T')[0];
+          return {
+            id: String(s.id),
+            name: s.name,
+            code: s.name.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6) || 'SUP',
+            contactEmail: s.contact || '—',
+            contactPhone: '—',
+            priceListVersion: effDate,
+            uploadDate: effDate,
+            lastUpdated: effDate,
+            status: count > 0 ? 'Current' : 'Requires Review',
+            productCount: count,
+            pendingReviewCount: 0,
+            daysOutdated: 0,
+          };
+        });
         setSuppliers(mapped);
+        setSelectedSupplier(mapped[0].id);
+        setBackendSynced(true);
+      } else if (data) {
+        setSuppliers([]);
         setBackendSynced(true);
       }
     }
@@ -108,7 +116,7 @@ export default function SupplierPricesPage() {
 
         {suppliers.some((s) => s.status === 'Outdated') && (
           <Alert variant="warning" title="Outdated Price Lists Detected">
-            Allegion UAE price list is 45 days outdated. Proposals generated with outdated price lists will show pricing warnings in AED margin computations.
+            One or more supplier price lists are outdated. Proposals generated with outdated price lists will show pricing warnings.
           </Alert>
         )}
 
