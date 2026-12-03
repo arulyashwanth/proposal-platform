@@ -336,6 +336,7 @@ export interface Project {
 
   // Workflow data
   description?: string;
+  datasetSummary?: Record<string, any>;
   requirements: ProjectRequirement[];
   documents: ProjectDocument[];
   recommendations: AIRecommendation[];

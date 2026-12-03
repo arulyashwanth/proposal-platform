@@ -162,12 +162,17 @@ export default function PricingWorkspacePage() {
     const prod = catalogProducts.find((p) => String(p.id) === selectedAddProductId);
     if (!prod) return;
 
+    const defaultQty =
+      project.estimatedDoorQuantity && project.estimatedDoorQuantity > 0
+        ? project.estimatedDoorQuantity
+        : 1;
+
     const newProd = {
       productId: String(prod.id),
       productCode: prod.sku,
       productName: prod.name,
       description: prod.name,
-      quantity: 48,
+      quantity: defaultQty,
       supplierId: String(prod.supplier_id || ''),
       supplierName: prod.supplier_name || 'Supplier',
       unitPrice: prod.base_price || 0,

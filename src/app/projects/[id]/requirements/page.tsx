@@ -37,6 +37,20 @@ export default function RequirementsPage() {
     }
   }
 
+  const resolveDoorCount = () => {
+    if (!project) return undefined;
+    if (project.estimatedDoorQuantity && project.estimatedDoorQuantity > 0) {
+      return project.estimatedDoorQuantity;
+    }
+    const qtyReq = project.requirements.find((r) => r.key === 'doorQuantity' || r.key === 'door_count');
+    const match = qtyReq ? String(qtyReq.value).match(/\b(\d+)\b/) : null;
+    if (match) {
+      const parsed = parseInt(match[1], 10);
+      if (parsed > 0) return parsed;
+    }
+    return undefined;
+  };
+
   useEffect(() => {
     async function runValidation() {
       if (!project) return;
@@ -44,7 +58,10 @@ export default function RequirementsPage() {
       project.requirements.forEach((r) => {
         specs[r.key || r.label.toLowerCase().replace(/\s+/g, '_')] = r.value;
       });
-      specs.door_count = project.estimatedDoorQuantity || 48;
+      const doorCount = resolveDoorCount();
+      if (doorCount !== undefined) {
+        specs.door_count = doorCount;
+      }
       const res = await api.validateRequirements(project.projectType || 'Commercial', specs);
       if (res) {
         setValidationResult(res);
@@ -79,12 +96,30 @@ export default function RequirementsPage() {
     setEditValue(req.value);
   };
 
-  const handleSaveEdit = () => {
+  const handleSaveEdit = async () => {
     if (!editingReq) return;
     dispatch({
       type: 'EDIT_REQUIREMENT',
       payload: { projectId, requirementId: editingReq.id, value: editValue, status: 'Confirmed' },
     });
+    if (project.backendEnquiryId) {
+      const updatedReqs = project.requirements.map((r) =>
+        r.id === editingReq.id ? { ...r, value: editValue, status: 'Confirmed' as RequirementStatus, isEdited: true } : r
+      );
+      let updatedQty = project.estimatedDoorQuantity ?? null;
+      if (editingReq.key === 'doorQuantity' || editingReq.key === 'door_count') {
+        const m = editValue.match(/\b(\d+)\b/);
+        if (m) {
+          const parsed = parseInt(m[1], 10);
+          if (parsed > 0) updatedQty = parsed;
+        }
+      }
+      await api.updateEnquiryRequirements(project.backendEnquiryId, {
+        estimated_door_quantity: updatedQty,
+        requirements: updatedReqs,
+        dataset_summary: project.datasetSummary,
+      });
+    }
     logAudit({
       action: 'Edited Requirement',
       category: 'Requirement',
@@ -115,7 +150,10 @@ export default function RequirementsPage() {
     project.requirements.forEach((r) => {
       specs[r.key || r.label.toLowerCase().replace(/\s+/g, '_')] = r.value;
     });
-    specs.door_count = project.estimatedDoorQuantity || 48;
+    const doorCount = resolveDoorCount();
+    if (doorCount !== undefined) {
+      specs.door_count = doorCount;
+    }
     const res = await api.validateRequirements(project.projectType || 'Commercial', specs);
     if (res) {
       setValidationResult(res);
@@ -151,7 +189,9 @@ export default function RequirementsPage() {
         </Card>
         <Card className="p-4 bg-purple-50 border-purple-200">
           <p className="text-xs font-semibold text-purple-700 uppercase">Estimated Quantity</p>
-          <p className="text-sm font-bold text-purple-900 mt-1">{project.estimatedDoorQuantity ?? 48} Doors</p>
+          <p className="text-sm font-bold text-purple-900 mt-1">
+            {resolveDoorCount() ? `${resolveDoorCount()} Doors` : 'Not specified'}
+          </p>
         </Card>
       </div>
 

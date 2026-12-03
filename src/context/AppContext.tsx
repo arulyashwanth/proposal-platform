@@ -57,6 +57,20 @@ type Action =
   | { type: 'TOGGLE_AI_ASSISTANT' }
   | { type: 'SET_AI_ASSISTANT_OPEN'; payload: boolean };
 
+function parsePositiveDoorInt(value: unknown): number | undefined {
+  if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+    return Math.round(value);
+  }
+  if (typeof value === 'string') {
+    const match = value.match(/\b(\d+)\b/);
+    if (match) {
+      const parsed = parseInt(match[1], 10);
+      return parsed > 0 ? parsed : undefined;
+    }
+  }
+  return undefined;
+}
+
 // ============================================================
 // Reducer
 // ============================================================
@@ -116,19 +130,26 @@ function reducer(state: AppState, action: Action): AppState {
     case 'EDIT_REQUIREMENT':
       return {
         ...state,
-        projects: state.projects.map((p) =>
-          p.id === action.payload.projectId
-            ? {
-                ...p,
-                requirements: p.requirements.map((r) =>
-                  r.id === action.payload.requirementId
-                    ? { ...r, value: action.payload.value, status: action.payload.status, isEdited: true }
-                    : r
-                ),
-                updatedAt: new Date().toISOString(),
+        projects: state.projects.map((p) => {
+          if (p.id !== action.payload.projectId) return p;
+          let updatedDoorQty = p.estimatedDoorQuantity;
+          const updatedReqs = p.requirements.map((r) => {
+            if (r.id !== action.payload.requirementId) return r;
+            if (r.key === 'doorQuantity' || r.key === 'door_count') {
+              const parsed = parsePositiveDoorInt(action.payload.value);
+              if (parsed !== undefined) {
+                updatedDoorQty = parsed;
               }
-            : p
-        ),
+            }
+            return { ...r, value: action.payload.value, status: action.payload.status, isEdited: true };
+          });
+          return {
+            ...p,
+            estimatedDoorQuantity: updatedDoorQty,
+            requirements: updatedReqs,
+            updatedAt: new Date().toISOString(),
+          };
+        }),
       };
 
     case 'CONFIRM_ALL_REQUIREMENTS':
@@ -341,6 +362,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           0
         );
         const created = (e.created_at || new Date().toISOString()).split('T')[0].split(' ')[0];
+        const estQty = parsePositiveDoorInt(e.estimated_door_quantity);
+        const persistedReqs: ProjectRequirement[] = Array.isArray(e.requirements) && e.requirements.length > 0
+          ? e.requirements
+          : [
+              { id: `req-${e.id}-1`, label: 'Fire Rating', key: 'fireRating', value: '120 minutes', confidence: 'High' as const, source: 'Project Input', status: 'Confirmed' as const, isEdited: false },
+              { id: `req-${e.id}-2`, label: 'Door Type', key: 'doorType', value: 'Main Entry', confidence: 'High' as const, source: 'Project Input', status: 'Confirmed' as const, isEdited: false },
+              { id: `req-${e.id}-3`, label: 'Security Level', key: 'securityLevel', value: 'High', confidence: 'High' as const, source: 'Project Input', status: 'Confirmed' as const, isEdited: false },
+              {
+                id: `req-${e.id}-4`,
+                label: 'Estimated Door Quantity',
+                key: 'doorQuantity',
+                value: estQty ? `${estQty} doors` : 'Not specified',
+                confidence: estQty ? ('High' as const) : ('Low' as const),
+                source: estQty ? 'Dataset / Quotation' : 'Project Input',
+                status: estQty ? ('Confirmed' as const) : ('Needs Review' as const),
+                isEdited: false,
+              },
+            ];
         return {
           id: `enq-${e.id}`,
           backendEnquiryId: e.id,
@@ -350,7 +389,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           projectType: e.project_type || 'Commercial',
           stage: e.stage || 'Tender',
           status: e.latest_quotation?.user_approved
-            ? 'Approved'
+            ? 'Approval'
             : e.latest_quotation
             ? 'Proposal Draft'
             : 'Requirement Review',
@@ -360,15 +399,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           ownerId: currentUser.id,
           createdAt: created,
           updatedAt: created,
-          estimatedDoorQuantity: 48,
+          estimatedDoorQuantity: estQty,
           totalValue: e.latest_quotation?.total_price || totals.finalTotal,
           description: '',
-          requirements: [
-            { id: `req-${e.id}-1`, label: 'Fire Rating', key: 'fireRating', value: '120 minutes', confidence: 'High', source: 'Project Input', status: 'Confirmed', isEdited: false },
-            { id: `req-${e.id}-2`, label: 'Door Type', key: 'doorType', value: 'Main Entry', confidence: 'High', source: 'Project Input', status: 'Confirmed', isEdited: false },
-            { id: `req-${e.id}-3`, label: 'Security Level', key: 'securityLevel', value: 'High', confidence: 'High', source: 'Project Input', status: 'Confirmed', isEdited: false },
-            { id: `req-${e.id}-4`, label: 'Estimated Door Quantity', key: 'doorQuantity', value: '48 doors', confidence: 'High', source: 'Project Input', status: 'Confirmed', isEdited: false },
-          ],
+          datasetSummary: e.dataset_summary ?? undefined,
+          requirements: persistedReqs,
           documents: [],
           recommendations: [],
           selectedProducts: items,

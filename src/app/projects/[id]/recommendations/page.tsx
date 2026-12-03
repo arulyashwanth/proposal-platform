@@ -25,7 +25,25 @@ export default function RecommendationsPage() {
       project.requirements.forEach((r) => {
         specs[r.key || r.label.toLowerCase().replace(/\s+/g, '_')] = r.value;
       });
-      specs.doorQuantity = project.estimatedDoorQuantity || 48;
+      const doorQtyReq = project.requirements.find((r) => r.key === 'doorQuantity' || r.key === 'door_count');
+      const match = doorQtyReq ? String(doorQtyReq.value).match(/\b(\d+)\b/) : null;
+      const parsedFromReq = match ? parseInt(match[1], 10) : NaN;
+      const actualQty =
+        project.estimatedDoorQuantity && project.estimatedDoorQuantity > 0
+          ? project.estimatedDoorQuantity
+          : !Number.isNaN(parsedFromReq) && parsedFromReq > 0
+          ? parsedFromReq
+          : undefined;
+      if (actualQty) {
+        specs.doorQuantity = actualQty;
+        specs.door_count = actualQty;
+      } else {
+        delete specs.doorQuantity;
+        delete specs.door_count;
+      }
+      if (project.datasetSummary) {
+        specs.datasetSummary = project.datasetSummary;
+      }
     }
     return specs;
   };

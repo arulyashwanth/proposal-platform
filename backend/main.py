@@ -2,10 +2,11 @@
 main.py — Mekatron FastAPI Application
 AI-Assisted Proposal Preparation System
 """
-from fastapi import FastAPI, HTTPException, Depends, Query
+from fastapi import FastAPI, HTTPException, Depends, Query, UploadFile, File, Form
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from typing import List, Optional, Dict, Any
+import datetime
 import uvicorn
 import os
 from dotenv import load_dotenv
@@ -18,6 +19,7 @@ from database import engine, get_db
 import models
 from pricing_engine import optimize_pricing, validate_requirements_against_template
 from chains import generate_quotation_draft, get_openai_embeddings
+from dataset_analyzer import analyze_project_inputs, extract_positive_int
 
 from fastapi.middleware.cors import CORSMiddleware
 from seed_mock_data import seed_database
@@ -57,6 +59,13 @@ class EnquiryCreate(BaseModel):
     stage: str
     requirements: Dict[str, Any] = {}
     client_name: Optional[str] = None
+    requirements_list: Optional[List[Dict[str, Any]]] = None
+    dataset_summary: Optional[Dict[str, Any]] = None
+
+class EnquiryRequirementsUpdate(BaseModel):
+    estimated_door_quantity: Optional[int] = None
+    requirements: Optional[List[Dict[str, Any]]] = None
+    dataset_summary: Optional[Dict[str, Any]] = None
 
 class QuotationGenerate(BaseModel):
     enquiry_id: int
@@ -154,6 +163,73 @@ async def root():
 # ENQUIRIES
 # ═══════════════════════════════════════════════════════════════════════════════
 
+def _resolve_door_count_from_dict(reqs: Optional[Dict[str, Any]]) -> Optional[int]:
+    """Extract a positive integer door count from requirement dict keys without defaulting to 48."""
+    if not isinstance(reqs, dict):
+        return None
+    for key in ("doorQuantity", "door_count", "estimatedDoorQuantity", "calculated_door_quantity", "total_doors"):
+        qty = extract_positive_int(reqs.get(key))
+        if qty is not None:
+            return qty
+    return None
+
+
+def _upsert_project_metadata(
+    db: Session,
+    enquiry_id: int,
+    estimated_door_quantity: Optional[int] = None,
+    requirements_json: Optional[Any] = None,
+    dataset_summary_json: Optional[Dict[str, Any]] = None,
+):
+    """Create or update ProjectMetadata for an enquiry."""
+    try:
+        meta = (
+            db.query(models.ProjectMetadata)
+            .filter(models.ProjectMetadata.enquiry_id == enquiry_id)
+            .first()
+        )
+        if not meta:
+            meta = models.ProjectMetadata(enquiry_id=enquiry_id)
+            db.add(meta)
+        if estimated_door_quantity is not None:
+            meta.estimated_door_quantity = estimated_door_quantity
+        if requirements_json is not None:
+            meta.requirements_json = requirements_json
+        if dataset_summary_json is not None:
+            meta.dataset_summary_json = dataset_summary_json
+        meta.updated_at = datetime.datetime.utcnow()
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        print(f"[WARN] Could not persist project metadata for enquiry {enquiry_id}: {exc}")
+
+
+@app.post("/api/projects/analyze-inputs", tags=["Enquiries"])
+async def analyze_project_inputs_endpoint(
+    project_type: str = Form("Commercial"),
+    description: str = Form(""),
+    door_quantity: Optional[str] = Form(None),
+    files: List[UploadFile] = File(default=[]),
+):
+    """
+    Analyze uploaded project files (Excel, CSV, PDF, text) and description
+    to calculate the actual door quantity and extract hardware specs.
+    """
+    file_tuples = []
+    for f in files:
+        content = await f.read()
+        if f.filename:
+            file_tuples.append((f.filename, content))
+
+    explicit_qty = extract_positive_int(door_quantity)
+    return analyze_project_inputs(
+        project_type=project_type,
+        description=description,
+        door_quantity=explicit_qty,
+        files=file_tuples,
+    )
+
+
 @app.post("/api/enquiries/create", tags=["Enquiries"])
 async def create_enquiry(enquiry: EnquiryCreate, db: Session = Depends(get_db)):
     """Create a new project + enquiry record in Supabase."""
@@ -176,12 +252,52 @@ async def create_enquiry(enquiry: EnquiryCreate, db: Session = Depends(get_db)):
     db.commit()
     db.refresh(new_enquiry)
 
+    door_qty = _resolve_door_count_from_dict(enquiry.requirements)
+    reqs_payload = enquiry.requirements_list if enquiry.requirements_list is not None else enquiry.requirements
+    _upsert_project_metadata(
+        db,
+        enquiry_id=new_enquiry.id,
+        estimated_door_quantity=door_qty,
+        requirements_json=reqs_payload,
+        dataset_summary_json=enquiry.dataset_summary,
+    )
+
     return {
         "project_id": new_project.id,
         "enquiry_id": new_enquiry.id,
         "project_name": new_project.name,
+        "estimated_door_quantity": door_qty,
         "processing_status": "saved_to_supabase",
     }
+
+
+@app.put("/api/enquiries/{enquiry_id}/requirements", tags=["Enquiries"])
+async def update_enquiry_requirements(
+    enquiry_id: int,
+    payload: EnquiryRequirementsUpdate,
+    db: Session = Depends(get_db),
+):
+    """Persist updated requirements and estimated door quantity for an enquiry."""
+    enquiry = db.query(models.Enquiry).filter(models.Enquiry.id == enquiry_id).first()
+    if not enquiry:
+        raise HTTPException(status_code=404, detail="Enquiry not found")
+
+    qty = extract_positive_int(payload.estimated_door_quantity)
+    if qty is None and payload.requirements:
+        for req_item in payload.requirements:
+            if isinstance(req_item, dict) and req_item.get("key") in ("doorQuantity", "door_count"):
+                qty = extract_positive_int(req_item.get("value"))
+                if qty is not None:
+                    break
+
+    _upsert_project_metadata(
+        db,
+        enquiry_id=enquiry_id,
+        estimated_door_quantity=qty,
+        requirements_json=payload.requirements,
+        dataset_summary_json=payload.dataset_summary,
+    )
+    return {"enquiry_id": enquiry_id, "estimated_door_quantity": qty, "status": "updated"}
 
 
 @app.get("/api/enquiries", tags=["Enquiries"])
@@ -198,6 +314,20 @@ async def list_enquiries(
     if status:
         query = query.filter(models.Enquiry.status == status)
     enquiries = query.order_by(models.Enquiry.id.desc()).all()
+
+    meta_map: Dict[int, models.ProjectMetadata] = {}
+    try:
+        enquiry_ids = [e.id for e in enquiries]
+        if enquiry_ids:
+            metas = (
+                db.query(models.ProjectMetadata)
+                .filter(models.ProjectMetadata.enquiry_id.in_(enquiry_ids))
+                .all()
+            )
+            meta_map = {m.enquiry_id: m for m in metas}
+    except Exception:
+        meta_map = {}
+
     out = []
     for e in enquiries:
         latest_q = max(e.quotations, key=lambda q: q.id) if e.quotations else None
@@ -214,6 +344,18 @@ async def list_enquiries(
                     "quantity": item.quantity or 1,
                     "unit_price": float(item.unit_price or 0),
                 })
+
+        meta = meta_map.get(e.id)
+        est_qty = meta.estimated_door_quantity if meta and meta.estimated_door_quantity else None
+        if est_qty is None and q_items:
+            non_hinge_qtys = [
+                it["quantity"]
+                for it in q_items
+                if "hinge" not in (it.get("product_name") or "").lower() and (it.get("quantity") or 0) > 0
+            ]
+            if non_hinge_qtys:
+                est_qty = non_hinge_qtys[0]
+
         out.append({
             "id": e.id,
             "project_id": e.project_id,
@@ -224,6 +366,9 @@ async def list_enquiries(
             "stage": e.stage,
             "entry_point": e.entry_point,
             "status": e.status,
+            "estimated_door_quantity": est_qty,
+            "requirements": meta.requirements_json if meta else None,
+            "dataset_summary": meta.dataset_summary_json if meta else None,
             "latest_quotation": {
                 "id": latest_q.id,
                 "draft_status": latest_q.draft_status,
@@ -315,7 +460,35 @@ async def generate_quotation(req: QuotationGenerate, db: Session = Depends(get_d
     # Attempt AI generation (gracefully handles credit errors)
     project_type = enquiry.project.type if enquiry.project else "General"
     reqs = req.requirements or {}
-    door_count = int(reqs.get("doorQuantity") or reqs.get("door_count") or 48)
+
+    meta = None
+    try:
+        meta = (
+            db.query(models.ProjectMetadata)
+            .filter(models.ProjectMetadata.enquiry_id == req.enquiry_id)
+            .first()
+        )
+    except Exception:
+        meta = None
+
+    door_count = _resolve_door_count_from_dict(reqs)
+    if door_count is None and meta:
+        door_count = meta.estimated_door_quantity
+        if door_count is None and isinstance(meta.requirements_json, dict):
+            door_count = _resolve_door_count_from_dict(meta.requirements_json)
+
+    dataset_summary = reqs.get("datasetSummary") or reqs.get("dataset_summary")
+    if dataset_summary is None and meta and meta.dataset_summary_json:
+        dataset_summary = meta.dataset_summary_json
+    if isinstance(dataset_summary, dict) and door_count is not None:
+        dataset_summary = {**dataset_summary, "calculated_door_quantity": door_count}
+
+    customer_specs: Dict[str, Any] = {"budget": "standard"}
+    if door_count is not None:
+        customer_specs["door_count"] = door_count
+    if dataset_summary is not None:
+        customer_specs["dataset_summary"] = dataset_summary
+
     ai_result = generate_quotation_draft(
         project_type=project_type,
         hardware_requirements={
@@ -324,7 +497,7 @@ async def generate_quotation(req: QuotationGenerate, db: Session = Depends(get_d
             "security_level": reqs.get("securityLevel", "High"),
             "finish": reqs.get("finish", "Stainless Steel"),
         },
-        customer_specs={"budget": "standard", "door_count": door_count},
+        customer_specs=customer_specs,
         available_products=available_products,
     )
 
@@ -377,8 +550,21 @@ async def generate_quotation(req: QuotationGenerate, db: Session = Depends(get_d
 
         if enriched_selection:
             ai_result["product_selection"] = enriched_selection
+            mat_cost = round(sum(float(it["subtotal"]) for it in enriched_selection), 2)
+            total_qty = sum(int(it["quantity"]) for it in enriched_selection)
+            labor_cost = round(total_qty * 15.0, 2)
+            overhead_cost = round(mat_cost * 0.05, 2)
+            markup_cost = round(mat_cost * 0.20, 2)
+            total_price = round(mat_cost + labor_cost + overhead_cost, 2)
+            ai_result["pricing"] = {
+                "material_cost": mat_cost,
+                "labor_cost": labor_cost,
+                "markup": markup_cost,
+                "total_price": total_price,
+                "currency": "AED",
+            }
 
-        # Save AI cost summary to the database
+        # Save cost summary to the database using authoritative catalog totals
         pricing = ai_result.get("pricing", {})
         cs = models.CostSummary(
             quotation_id=new_quotation.id,

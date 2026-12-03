@@ -164,6 +164,30 @@ export interface QuotationDraftResult {
   next_step: string;
 }
 
+export interface AnalyzeInputsResult {
+  project_type: string;
+  calculated_door_quantity: number | null;
+  quantity_source: string;
+  extracted_specs: {
+    fireRating?: string | null;
+    doorType?: string | null;
+    securityLevel?: string | null;
+    finish?: string | null;
+  };
+  dataset_summary: {
+    calculated_door_quantity: number | null;
+    quantity_source: string;
+    item_breakdown: Array<{ item: string; quantity: number }>;
+    files_analyzed: string[];
+  };
+  files_meta: Array<{
+    filename: string;
+    pageCount: number;
+    detectedItemsCount: number;
+    calculatedDoorQuantity: number | null;
+  }>;
+}
+
 async function fetchJson<T>(endpoint: string, options?: RequestInit): Promise<T | null> {
   try {
     const url = `${API_BASE_URL}${endpoint}`;
@@ -258,11 +282,71 @@ export const api = {
   },
 
   // Enquiries / Projects
-  async createEnquiry(data: { project_type: string; stage: string; requirements?: any; client_name?: string }) {
-    return fetchJson<{ project_id: number; enquiry_id: number; project_name: string }>('/api/enquiries/create', {
+  async analyzeProjectInputs(data: {
+    projectType: string;
+    description: string;
+    doorQuantity?: number;
+    files: File[];
+  }): Promise<AnalyzeInputsResult | null> {
+    try {
+      const formData = new FormData();
+      formData.append('project_type', data.projectType);
+      formData.append('description', data.description || '');
+      if (data.doorQuantity && data.doorQuantity > 0) {
+        formData.append('door_quantity', String(data.doorQuantity));
+      }
+      for (const file of data.files) {
+        formData.append('files', file);
+      }
+      const res = await fetch(`${API_BASE_URL}/api/projects/analyze-inputs`, {
+        method: 'POST',
+        body: formData,
+      });
+      if (!res.ok) {
+        console.warn(`[API] /api/projects/analyze-inputs returned status ${res.status}`);
+        return null;
+      }
+      return await res.json();
+    } catch (err) {
+      console.warn('[API] analyzeProjectInputs failed:', err);
+      return null;
+    }
+  },
+
+  async createEnquiry(data: {
+    project_type: string;
+    stage: string;
+    requirements?: any;
+    client_name?: string;
+    requirements_list?: any[];
+    dataset_summary?: Record<string, any>;
+  }) {
+    return fetchJson<{
+      project_id: number;
+      enquiry_id: number;
+      project_name: string;
+      estimated_door_quantity?: number | null;
+    }>('/api/enquiries/create', {
       method: 'POST',
       body: JSON.stringify(data),
     });
+  },
+
+  async updateEnquiryRequirements(
+    enquiryId: number,
+    data: {
+      estimated_door_quantity?: number | null;
+      requirements?: any[];
+      dataset_summary?: Record<string, any>;
+    }
+  ) {
+    return fetchJson<{ enquiry_id: number; estimated_door_quantity: number | null; status: string }>(
+      `/api/enquiries/${enquiryId}/requirements`,
+      {
+        method: 'PUT',
+        body: JSON.stringify(data),
+      }
+    );
   },
 
   async getEnquiries(status?: string) {
