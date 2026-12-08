@@ -182,3 +182,14 @@ class RequirementsTemplate(Base):
     project_type = Column(String(100))
     required_fields = Column(Text)
     validation_rules = Column(JSON)
+
+
+class ProjectMetadata(Base):
+    __tablename__ = "project_metadata"
+
+    id = Column(Integer, primary_key=True, index=True)
+    enquiry_id = Column(Integer, ForeignKey("enquiries.id"), unique=True, index=True)
+    estimated_door_quantity = Column(Integer, nullable=True)
+    requirements_json = Column(JSON, nullable=True)
+    dataset_summary_json = Column(JSON, nullable=True)
+    updated_at = Column(TIMESTAMP, default=datetime.datetime.utcnow)

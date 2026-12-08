@@ -51,8 +51,10 @@ def generate_rule_based_fallback_draft(
     selected = []
     total_material = 0.0
 
-    # Door count estimation
-    door_count = int(customer_specs.get("door_count", 48) if isinstance(customer_specs, dict) else 48)
+    # Door count estimation — use only the actual calculated/specified quantity (no hardcoded 48)
+    raw_door_count = customer_specs.get("door_count") if isinstance(customer_specs, dict) else None
+    door_count = int(raw_door_count) if isinstance(raw_door_count, (int, float)) and int(raw_door_count) > 0 else 1
+    has_explicit_qty = isinstance(raw_door_count, (int, float)) and int(raw_door_count) > 0
 
     # Pick representative products (preferring non-zero priced items matching requirement keywords)
     priced_products = [p for p in products if float(p.get("price") or 0) > 0]
@@ -103,10 +105,15 @@ def generate_rule_based_fallback_draft(
     markup = total_material * 0.20 # 20% margin
     total_price = total_material + labor_cost + (total_material * 0.05) # +5% overhead
 
+    qty_note = (
+        f"for {door_count} door openings"
+        if has_explicit_qty
+        else "for 1 baseline door opening (quantity not specified in dataset)"
+    )
     summary_text = (
         f"Artibits Proposal Engine has analyzed the requirements for {project_type} "
         f"specifications. Selected {len(selected)} compliant architectural hardware components "
-        f"for {door_count} door openings. All items meet BS EN fire safety and ironmongery standards. "
+        f"{qty_note}. All items meet BS EN fire safety and ironmongery standards. "
         f"Total estimated proposal value is AED {total_price:,.2f} with full supplier traceability."
     )
 
@@ -145,7 +152,10 @@ def get_quotation_chain():
     template = """
     You are an AI Proposal Preparation Assistant for Mekatron.
     Generate a detailed quotation draft based on the following requirements.
-    IMPORTANT: Use AED (United Arab Emirates Dirhams) for all currency formatting, not $.
+    IMPORTANT:
+    - Use AED (United Arab Emirates Dirhams) for all currency formatting, not $.
+    - For every item in product_selection, calculate `quantity` strictly from the actual `door_count` and/or `dataset_summary` in Customer Specs (e.g., 1 unit per door for locks/closers/panic devices/levers, 3 units per door for hinges, or the exact quantities from `dataset_summary`).
+    - Never invent or default to 48 or any arbitrary quantity. If `door_count` is null or missing and no dataset breakdown exists, use quantity 1 per item.
 
     Project Type: {project_type}
     Hardware Requirements: {hardware_requirements}
@@ -179,7 +189,11 @@ def _generate_with_openai(
     prompt_text = (
         "You are an AI Proposal Preparation Assistant for Mekatron.\n"
         "Generate a JSON quotation draft using ONLY products from Available Products.\n"
-        "Use AED (United Arab Emirates Dirhams) for all currency formatting, not $.\n\n"
+        "IMPORTANT RULES:\n"
+        "- Use AED (United Arab Emirates Dirhams) for all currency formatting, not $.\n"
+        "- Calculate each product's `quantity` strictly from the actual `door_count` and/or `dataset_summary` in Customer Specs "
+        "(for example: 1 per door for locks/closers/panic devices/levers, 3 per door for hinges, or exact dataset quantities).\n"
+        "- NEVER invent or default to 48 or any arbitrary number. If `door_count` is null/missing and no dataset breakdown exists, use quantity 1.\n\n"
         f"Project Type: {project_type}\n"
         f"Hardware Requirements: {hardware_requirements}\n"
         f"Customer Specs: {customer_specs}\n"

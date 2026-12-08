@@ -46,6 +46,7 @@ export default function NewProjectPage() {
     location: '',
     expectedSubmissionDate: '2026-10-15',
     owner: 'Sarah Mitchell',
+    doorQuantity: '',
     description: '',
   });
 
@@ -58,6 +59,7 @@ export default function NewProjectPage() {
   }, []);
 
   const [uploadedFiles, setUploadedFiles] = useState<ProjectDocument[]>([]);
+  const [rawFiles, setRawFiles] = useState<Array<{ id: string; file: File }>>([]);
 
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [analysisProgress, setAnalysisProgress] = useState(0);
@@ -70,10 +72,13 @@ export default function NewProjectPage() {
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (!e.target.files?.length) return;
     const files = Array.from(e.target.files);
+    const addedRaw: Array<{ id: string; file: File }> = [];
     const newDocs: ProjectDocument[] = files.map((file) => {
+      const id = generateId();
+      addedRaw.push({ id, file });
       const ext = file.name.split('.').pop()?.toUpperCase() as DocumentType || 'PDF';
       return {
-        id: generateId(),
+        id,
         filename: file.name,
         type: ext,
         size: file.size,
@@ -81,21 +86,99 @@ export default function NewProjectPage() {
         uploadedBy: 'Sarah Mitchell',
         status: 'Processed',
         usedInProject: true,
-        detectedItemsCount: Math.floor(Math.random() * 20) + 5,
-        pageCount: Math.floor(Math.random() * 30) + 1,
+        detectedItemsCount: 0,
+        pageCount: 1,
       };
     });
+    setRawFiles((prev) => [...prev, ...addedRaw]);
     setUploadedFiles((prev) => [...prev, ...newDocs]);
   };
 
   const removeFile = (id: string) => {
     setUploadedFiles((prev) => prev.filter((d) => d.id !== id));
+    setRawFiles((prev) => prev.filter((item) => item.id !== id));
+  };
+
+  const parseDescriptionDoorQty = (text: string): number | undefined => {
+    const match = text.match(/\b(\d+)\s*(?:nos?\.?\s*)?(?:fire[- ]?rated\s*|internal\s*|external\s*|commercial\s*|residential\s*|wooden\s*|steel\s*|glass\s*|acoustic\s*|security\s*)?(?:doors?|door\s*sets?|openings?|leaves?)\b/i);
+    if (match) {
+      const n = parseInt(match[1], 10);
+      return n > 0 ? n : undefined;
+    }
+    return undefined;
   };
 
   const handleAnalyse = async () => {
     setIsAnalyzing(true);
-    setAnalysisProgress(10);
-    setAnalysisLogs(['Analysing project specifications...']);
+    setAnalysisProgress(15);
+    setAnalysisLogs(['Analysing project specifications and uploaded datasets...']);
+
+    const explicitQty = formData.doorQuantity ? parseInt(formData.doorQuantity, 10) : undefined;
+    const validExplicitQty = explicitQty && explicitQty > 0 ? explicitQty : undefined;
+
+    const analyzeRes = await api.analyzeProjectInputs({
+      projectType: formData.projectType,
+      description: formData.description,
+      doorQuantity: validExplicitQty,
+      files: rawFiles.map((item) => item.file),
+    });
+
+    const calculatedDoorQty: number | undefined =
+      (analyzeRes?.calculated_door_quantity && analyzeRes.calculated_door_quantity > 0
+        ? analyzeRes.calculated_door_quantity
+        : undefined) ??
+      validExplicitQty ??
+      parseDescriptionDoorQty(formData.description);
+
+    const quantitySource =
+      analyzeRes?.quantity_source && analyzeRes.quantity_source !== 'Not Specified'
+        ? analyzeRes.quantity_source
+        : validExplicitQty
+        ? 'Project Input'
+        : calculatedDoorQty
+        ? 'Project Description'
+        : 'Project Input';
+
+    const fireRating = analyzeRes?.extracted_specs?.fireRating || '120 minutes';
+    const doorType = analyzeRes?.extracted_specs?.doorType || 'Main Entry';
+    const securityLevel = analyzeRes?.extracted_specs?.securityLevel || 'High';
+    const finish = analyzeRes?.extracted_specs?.finish || 'Stainless Steel';
+
+    const enrichedDocs = uploadedFiles.map((doc) => {
+      const meta = analyzeRes?.files_meta?.find((m) => m.filename === doc.filename);
+      return meta
+        ? {
+            ...doc,
+            pageCount: meta.pageCount || doc.pageCount,
+            detectedItemsCount: meta.detectedItemsCount ?? doc.detectedItemsCount,
+          }
+        : doc;
+    });
+
+    setAnalysisProgress(45);
+    setAnalysisLogs((prev) => [
+      ...prev,
+      calculatedDoorQty
+        ? `✓ Calculated door quantity from ${quantitySource}: ${calculatedDoorQty} doors`
+        : '• Door quantity not found in dataset or description — set in Requirements if needed',
+    ]);
+
+    const requirementsList = [
+      { id: 'nreq1', label: 'Fire Rating', key: 'fireRating', value: fireRating, confidence: 'High' as const, source: 'Project Input', status: 'Needs Review' as const, isEdited: false },
+      { id: 'nreq2', label: 'Door Type', key: 'doorType', value: doorType, confidence: 'High' as const, source: 'Project Input', status: 'Needs Review' as const, isEdited: false },
+      { id: 'nreq3', label: 'Security Level', key: 'securityLevel', value: securityLevel, confidence: 'Medium' as const, source: 'Project Input', status: 'Needs Review' as const, isEdited: false },
+      { id: 'nreq4', label: 'Finish', key: 'finish', value: finish, confidence: 'Medium' as const, source: 'Project Input', status: 'Needs Review' as const, isEdited: false },
+      {
+        id: 'nreq5',
+        label: 'Estimated Door Quantity',
+        key: 'doorQuantity',
+        value: calculatedDoorQty ? `${calculatedDoorQty} doors` : 'Not specified',
+        confidence: calculatedDoorQty ? ('High' as const) : ('Low' as const),
+        source: quantitySource,
+        status: calculatedDoorQty ? ('Confirmed' as const) : ('Needs Review' as const),
+        isEdited: false,
+      },
+    ];
 
     // Trigger backend enquiry creation
     let backendEnquiryId = 1;
@@ -105,12 +188,14 @@ export default function NewProjectPage() {
         stage: formData.stage,
         client_name: formData.customer || 'Commercial Client Ltd',
         requirements: {
-          fireRating: '120 minutes',
-          doorType: 'Internal',
-          securityLevel: 'High',
-          finish: 'Stainless Steel',
-          doorQuantity: 48,
+          fireRating,
+          doorType,
+          securityLevel,
+          finish,
+          ...(calculatedDoorQty ? { doorQuantity: calculatedDoorQty } : {}),
         },
+        requirements_list: requirementsList,
+        dataset_summary: analyzeRes?.dataset_summary,
       });
       if (backendEnquiry) {
         backendEnquiryId = backendEnquiry.enquiry_id;
@@ -119,27 +204,19 @@ export default function NewProjectPage() {
       console.warn('Backend enquiry creation fallback:', e);
     }
 
-    setTimeout(() => {
-      setAnalysisProgress(35);
-      setAnalysisLogs((prev) => [...prev, '✓ Project information registered on backend']);
-    }, 600);
-
-    setTimeout(() => {
-      setAnalysisProgress(65);
-      setAnalysisLogs((prev) => [...prev, '✓ Architectural specifications parsed']);
-    }, 1200);
-
-    setTimeout(() => {
-      setAnalysisProgress(85);
-      setAnalysisLogs((prev) => [...prev, '✓ Requirements extracted & validated']);
-    }, 1800);
+    setAnalysisProgress(80);
+    setAnalysisLogs((prev) => [
+      ...prev,
+      '✓ Project information registered on backend',
+      '✓ Architectural specifications parsed',
+    ]);
 
     setTimeout(() => {
       setAnalysisProgress(100);
       setAnalysisLogs((prev) => [
         ...prev,
-        '✓ Door opening requirements identified',
-        '✓ Knowledge base matched against hardware sets',
+        '✓ Requirements extracted & validated',
+        '✓ Ready for requirement review',
       ]);
 
       // Create Project and redirect
@@ -159,17 +236,12 @@ export default function NewProjectPage() {
         ownerId: 'u1',
         createdAt: new Date().toISOString().split('T')[0],
         updatedAt: new Date().toISOString().split('T')[0],
-        estimatedDoorQuantity: 48,
+        estimatedDoorQuantity: calculatedDoorQty,
         totalValue: 0,
         description: formData.description,
-        requirements: [
-          { id: 'nreq1', label: 'Fire Rating', key: 'fireRating', value: '120 minutes', confidence: 'High' as const, source: 'Project Input', status: 'Needs Review' as const, isEdited: false },
-          { id: 'nreq2', label: 'Door Type', key: 'doorType', value: 'Main Entry', confidence: 'High' as const, source: 'Project Input', status: 'Needs Review' as const, isEdited: false },
-          { id: 'nreq3', label: 'Security Level', key: 'securityLevel', value: 'High', confidence: 'Medium' as const, source: 'Project Input', status: 'Needs Review' as const, isEdited: false },
-          { id: 'nreq4', label: 'Finish', key: 'finish', value: 'Stainless Steel', confidence: 'Medium' as const, source: 'Project Input', status: 'Needs Review' as const, isEdited: false },
-          { id: 'nreq5', label: 'Estimated Door Quantity', key: 'doorQuantity', value: '48 doors', confidence: 'High' as const, source: 'Project Input', status: 'Confirmed' as const, isEdited: false },
-        ],
-        documents: uploadedFiles,
+        datasetSummary: analyzeRes?.dataset_summary,
+        requirements: requirementsList,
+        documents: enrichedDocs,
         recommendations: [],
         selectedProducts: [],
         analysisCompleted: true,
@@ -183,12 +255,12 @@ export default function NewProjectPage() {
         category: 'Project',
         projectId: newProjectId,
         projectName: newProj.name,
-        details: `Created project ${newProj.name} (${newProj.reference}) and registered enquiry on backend.`,
+        details: `Created project ${newProj.name} (${newProj.reference})${calculatedDoorQty ? ` with calculated quantity of ${calculatedDoorQty} doors` : ''}.`,
         status: 'Success',
       });
 
       router.push(`/projects/${newProjectId}/requirements`);
-    }, 2400);
+    }, 600);
   };
 
   return (
@@ -288,6 +360,18 @@ export default function NewProjectPage() {
                 <CardTitle>Project Requirements</CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
+                <div>
+                  <Input
+                    label="Estimated Door Quantity (Optional)"
+                    type="number"
+                    min={1}
+                    placeholder="Leave blank to auto-calculate from uploaded dataset or description"
+                    value={formData.doorQuantity}
+                    onChange={(e) => handleInputChange('doorQuantity', e.target.value)}
+                    id="door-quantity"
+                  />
+                </div>
+
                 <div>
                   <label className="text-sm font-medium text-slate-700 block mb-1">
                     Natural-language Project Description / Specification Notes
