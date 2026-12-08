@@ -2,3 +2,9 @@ backend/DATA/
 .env
 .env.*
 !.env.example
+.env
+.env.*
+!.env.example
+venv/
+.venv/
+env/
