@@ -128,9 +128,13 @@ class ExportItem(BaseModel):
 
 class ExportCostSummary(BaseModel):
     material_cost: float
-    labor: float
-    markup: float
-    total_price: float
+    labor: float = 0.0
+    markup: float = 0.0
+    total_price: float = 0.0
+    discount_percent: Optional[float] = None
+    discount_amount: Optional[float] = None
+    tax_percent: Optional[float] = None
+    tax_amount: Optional[float] = None
 
 class ExportQuotation(BaseModel):
     reference_id: str
@@ -770,7 +774,7 @@ async def download_quotation_pdf(quotation_id: str, db: Session = Depends(get_db
     }
 
     doc = generate_quotation_excel(
-        quotation_id=quotation_id_int,
+        quotation_ref=str(quotation_id_int),
         project_name=project_name,
         client_name="Valued Client",
         items=items,

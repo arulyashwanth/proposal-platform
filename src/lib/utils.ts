@@ -63,14 +63,13 @@ export function getDaysUntil(dateString: string): number {
 export function calculatePricingTotals(
   items: Array<{ quantity: number; unitPrice: number }>,
   discountPercent: number,
-  taxPercent: number,
-  otherCosts: number
+  taxPercent: number
 ) {
   const subtotal = items.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0);
   const discountAmount = (subtotal * discountPercent) / 100;
   const afterDiscount = subtotal - discountAmount;
   const taxAmount = (afterDiscount * taxPercent) / 100;
-  const finalTotal = afterDiscount + taxAmount + otherCosts;
+  const finalTotal = afterDiscount + taxAmount;
   return { subtotal, discountAmount, taxAmount, finalTotal };
 }
 

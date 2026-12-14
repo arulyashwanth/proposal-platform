@@ -64,8 +64,12 @@ export default function ProposalPreparationPage() {
       const cost_summary = {
         material_cost: project.pricing?.subtotal || 0,
         labor: 0,
-        markup: project.pricing?.otherCosts || 0,
-        total_price: project.pricing?.finalTotal || 0
+        markup: 0,
+        total_price: project.pricing?.finalTotal || 0,
+        discount_percent: project.pricing?.discountPercent ?? 5,
+        discount_amount: project.pricing?.discountAmount,
+        tax_percent: project.pricing?.taxPercent ?? 5,
+        tax_amount: project.pricing?.taxAmount,
       };
 
       const data = {
@@ -236,13 +240,9 @@ export default function ProposalPreparationPage() {
                   <span>UAE VAT (5%):</span>
                   <span>+{formatCurrency(project.pricing?.taxAmount || 2042.88)}</span>
                 </div>
-                <div className="flex justify-between text-slate-600">
-                  <span>Site Allowance:</span>
-                  <span>+{formatCurrency(project.pricing?.otherCosts || 3500)}</span>
-                </div>
                 <div className="flex justify-between text-base font-bold text-slate-900 pt-2 border-t border-slate-300">
                   <span>Total Investment:</span>
-                  <span className="text-blue-700">{formatCurrency(project.pricing?.finalTotal || 46400.48)}</span>
+                  <span className="text-blue-700">{formatCurrency(project.pricing?.finalTotal || 42900.48)}</span>
                 </div>
               </div>
             </div>

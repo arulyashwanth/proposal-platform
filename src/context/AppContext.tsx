@@ -78,16 +78,13 @@ function recalcPricing(project: Project): PricingSummary {
   const existing = project.pricing ?? {
     discountPercent: 5,
     taxPercent: 5,
-    otherCosts: 3500,
-    otherCostsDescription: 'Installation & site survey allowance',
     currency: 'AED',
     isApproved: false,
   };
   const { subtotal, discountAmount, taxAmount, finalTotal } = calculatePricingTotals(
     project.selectedProducts.map((p) => ({ quantity: p.quantity, unitPrice: p.unitPrice })),
     existing.discountPercent,
-    existing.taxPercent,
-    existing.otherCosts
+    existing.taxPercent
   );
   return { ...existing, subtotal, discountAmount, taxAmount, finalTotal };
 }
@@ -251,8 +248,7 @@ function reducer(state: AppState, action: Action): AppState {
           const { subtotal, discountAmount, taxAmount, finalTotal } = calculatePricingTotals(
             p.selectedProducts.map((prod) => ({ quantity: prod.quantity, unitPrice: prod.unitPrice })),
             updatedPricing.discountPercent,
-            updatedPricing.taxPercent,
-            updatedPricing.otherCosts
+            updatedPricing.taxPercent
           );
           return { ...p, pricing: { ...updatedPricing, subtotal, discountAmount, taxAmount, finalTotal } };
         }),
@@ -358,8 +354,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const totals = calculatePricingTotals(
           items.map((p) => ({ quantity: p.quantity, unitPrice: p.unitPrice })),
           5,
-          5,
-          0
+          5
         );
         const created = (e.created_at || new Date().toISOString()).split('T')[0].split(' ')[0];
         const estQty = parsePositiveDoorInt(e.estimated_door_quantity);
@@ -411,8 +406,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             ...totals,
             discountPercent: 5,
             taxPercent: 5,
-            otherCosts: 0,
-            otherCostsDescription: 'Installation & site survey allowance',
             currency: 'AED',
             isApproved: Boolean(e.latest_quotation?.user_approved),
           } : undefined,

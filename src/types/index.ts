@@ -274,8 +274,6 @@ export interface PricingSummary {
   discountAmount: number;
   taxPercent: number;
   taxAmount: number;
-  otherCosts: number;
-  otherCostsDescription: string;
   finalTotal: number;
   currency: string;
   approvedBy?: string;

@@ -89,8 +89,6 @@ export default function PricingWorkspacePage() {
     discountAmount: 0,
     taxPercent: 5,
     taxAmount: 0,
-    otherCosts: 3500,
-    otherCostsDescription: 'Installation & site survey allowance',
     finalTotal: 0,
     currency: 'AED',
     isApproved: project.pricingApproved,
@@ -337,21 +335,13 @@ export default function PricingWorkspacePage() {
                   <span>UAE VAT (5%)</span>
                   <span className="font-semibold text-slate-800">+{formatCurrency(pricing.taxAmount)}</span>
                 </div>
-
-                <div className="flex justify-between items-center text-slate-600 pt-2 border-t border-slate-100">
-                  <div>
-                    <span className="block text-xs font-semibold text-slate-500">Installation & Survey</span>
-                    <span className="text-[11px] text-slate-400">{pricing.otherCostsDescription}</span>
-                  </div>
-                  <span className="font-semibold text-slate-800">+{formatCurrency(pricing.otherCosts)}</span>
-                </div>
               </div>
 
               {/* Total Box */}
               <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-900 space-y-1">
                 <p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">Final Estimated Proposal Value</p>
                 <p className="text-3xl font-extrabold text-emerald-900">{formatCurrency(pricing.finalTotal)}</p>
-                <p className="text-[11px] text-emerald-700">Includes all hardware line items, labor allowances, discounts & UAE VAT.</p>
+                <p className="text-[11px] text-emerald-700">Includes all hardware line items, discounts & UAE VAT.</p>
               </div>
 
               {/* Approval status indicator */}
