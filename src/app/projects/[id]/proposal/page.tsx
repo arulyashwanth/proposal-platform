@@ -72,13 +72,18 @@ export default function ProposalPreparationPage() {
         tax_amount: project.pricing?.taxAmount,
       };
 
+      const termsText =
+        project.termsAndConditions ||
+        '1. Validity: 30 days from quotation date.\n2. Payment Terms: 50% advance, 50% prior to delivery.\n3. Delivery: 4-6 weeks from order confirmation and approved submittals.\n4. Warranty: 12 months manufacturer warranty against defects.';
+      const deliveryText = project.deliveryDate ? `Delivery Date: ${project.deliveryDate}\n` : '';
+
       const data = {
         reference_id: project.id,
         project_name: project.name,
         client_name: project.customer || 'Valued Client',
         items,
         cost_summary,
-        notes: ''
+        notes: `${deliveryText}${termsText}`
       };
 
       const blob = await api.exportExcel(data);

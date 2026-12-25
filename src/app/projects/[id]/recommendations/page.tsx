@@ -53,7 +53,12 @@ export default function RecommendationsPage() {
     async function fetchAiDraft() {
       if (!project || !project.backendEnquiryId) return;
       setIsGenerating(true);
-      const res = await api.generateQuotation(project.backendEnquiryId, 'full', buildReqSpecs());
+      const res = await api.generateQuotation(
+        project.backendEnquiryId,
+        'full',
+        buildReqSpecs(),
+        project.preferredSupplierIds
+      );
       if (active) {
         if (res) setAiDraftResult(res);
         setIsGenerating(false);
@@ -70,7 +75,12 @@ export default function RecommendationsPage() {
   const handleRegenerate = async () => {
     if (!project.backendEnquiryId) return;
     setIsGenerating(true);
-    const res = await api.generateQuotation(project.backendEnquiryId, 'full', buildReqSpecs());
+    const res = await api.generateQuotation(
+      project.backendEnquiryId,
+      'full',
+      buildReqSpecs(),
+      project.preferredSupplierIds
+    );
     if (res) {
       setAiDraftResult(res);
       setAccepted(false);
@@ -134,9 +144,6 @@ export default function RecommendationsPage() {
             <Sparkles className="h-5 w-5 text-purple-600" />
             AI Product Recommendations &amp; Quotation Draft
           </h3>
-          <p className="text-sm text-slate-500 mt-0.5">
-            Generated from live Supabase supplier price lists &bull; Currency: AED (Dirhams)
-          </p>
         </div>
         <div className="flex items-center gap-2">
           <Button onClick={handleRegenerate} variant="outline" size="sm" isLoading={isGenerating} className="gap-1.5">

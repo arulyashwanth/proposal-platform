@@ -350,6 +350,9 @@ export interface Project {
   analysisCompleted: boolean;
   requirementsConfirmed: boolean;
   pricingApproved: boolean;
+  preferredSupplierIds?: number[];
+  termsAndConditions?: string;
+  deliveryDate?: string;
 }
 
 // ============================================================

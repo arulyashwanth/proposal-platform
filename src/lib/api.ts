@@ -366,11 +366,17 @@ export const api = {
   async generateQuotation(
     enquiryId: number,
     generateType = 'full',
-    requirements?: Record<string, any>
+    requirements?: Record<string, any>,
+    preferredSupplierIds?: number[]
   ): Promise<QuotationDraftResult | null> {
     return fetchJson<QuotationDraftResult>('/api/quotations/generate', {
       method: 'POST',
-      body: JSON.stringify({ enquiry_id: enquiryId, generate_type: generateType, requirements }),
+      body: JSON.stringify({
+        enquiry_id: enquiryId,
+        generate_type: generateType,
+        requirements,
+        preferred_supplier_ids: preferredSupplierIds && preferredSupplierIds.length > 0 ? preferredSupplierIds : undefined,
+      }),
     });
   },
 

@@ -194,22 +194,6 @@ export default function PricingWorkspacePage() {
 
   return (
     <div className="space-y-6">
-      {optimizerResult && optimizerResult.recommendations && optimizerResult.recommendations.length > 0 && (
-        <Alert variant="info" title="FastAPI Margin & Volume Discount Intelligence">
-          <div className="text-xs space-y-1">
-            <div className="flex items-center gap-2 font-semibold text-blue-900">
-              <TrendingUp className="h-4 w-4 text-blue-600" />
-              <span>Target Margin: {(optimizerResult.margin_target * 100).toFixed(0)}% &bull; Computed Internal Cost: {formatCurrency(optimizerResult.total_internal_cost)}</span>
-            </div>
-            <ul className="list-disc list-inside text-slate-700 space-y-0.5 pt-1">
-              {optimizerResult.recommendations.map((rec, i) => (
-                <li key={i}>{rec}</li>
-              ))}
-            </ul>
-          </div>
-        </Alert>
-      )}
-
       {/* Main Pricing Layout */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Left 2 Cols: Pricing Schedule Table */}
@@ -365,6 +349,55 @@ export default function PricingWorkspacePage() {
           </Card>
         </div>
       </div>
+
+      {/* Editable Terms & Conditions and Delivery Details */}
+      <Card>
+        <CardHeader className="bg-slate-50">
+          <CardTitle className="flex items-center gap-2 text-sm">
+            <FileText className="h-4 w-4 text-blue-600" />
+            Terms &amp; Conditions &amp; Delivery Details
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="p-5 grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div>
+            <label className="text-xs font-semibold text-slate-500 uppercase block mb-1">
+              Expected Delivery Date / Lead Time
+            </label>
+            <Input
+              type="date"
+              value={project.deliveryDate || ''}
+              onChange={(e) =>
+                dispatch({
+                  type: 'UPDATE_PROJECT',
+                  payload: { id: projectId, updates: { deliveryDate: e.target.value } },
+                })
+              }
+            />
+            <p className="text-[11px] text-slate-400 mt-1">
+              Included in the final quotation and Excel export.
+            </p>
+          </div>
+          <div className="md:col-span-2">
+            <label className="text-xs font-semibold text-slate-500 uppercase block mb-1">
+              Standard Terms &amp; Conditions
+            </label>
+            <textarea
+              rows={4}
+              value={
+                project.termsAndConditions ??
+                '1. Validity: 30 days from quotation date.\n2. Payment Terms: 50% advance, 50% prior to delivery.\n3. Delivery: 4-6 weeks from order confirmation and approved submittals.\n4. Warranty: 12 months manufacturer warranty against defects.'
+              }
+              onChange={(e) =>
+                dispatch({
+                  type: 'UPDATE_PROJECT',
+                  payload: { id: projectId, updates: { termsAndConditions: e.target.value } },
+                })
+              }
+              className="w-full border border-slate-300 rounded px-3 py-2 text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
+            />
+          </div>
+        </CardContent>
+      </Card>
 
       {/* Add Product Modal */}
       <Dialog

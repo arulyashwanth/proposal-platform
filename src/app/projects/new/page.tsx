@@ -44,17 +44,19 @@ export default function NewProjectPage() {
     projectType: 'Commercial' as ProjectType,
     stage: 'Tender' as ProjectStage,
     location: '',
-    expectedSubmissionDate: '2026-10-15',
+    expectedSubmissionDate: '',
     owner: 'Sarah Mitchell',
     doorQuantity: '',
     description: '',
   });
 
   useEffect(() => {
-    // Generate unique random reference client-side to prevent SSR hydration mismatch
+    // Generate unique random reference and today's date client-side to prevent SSR hydration mismatch
+    const today = new Date().toISOString().split('T')[0];
     setFormData((prev) => ({
       ...prev,
       reference: `VSP-2026-0${Math.floor(1000 + Math.random() * 9000)}`,
+      expectedSubmissionDate: prev.expectedSubmissionDate || today,
     }));
   }, []);
 

@@ -71,6 +71,7 @@ class QuotationGenerate(BaseModel):
     enquiry_id: int
     generate_type: str = "full"
     requirements: Optional[Dict[str, Any]] = None
+    preferred_supplier_ids: Optional[List[int]] = None
 
 class QuotationItemAdd(BaseModel):
     product_id: int
@@ -421,16 +422,20 @@ async def generate_quotation(req: QuotationGenerate, db: Session = Depends(get_d
     db.commit()
     db.refresh(new_quotation)
 
-    # Fetch real products (with supplier eager-loaded) and sample across suppliers for balanced AI/fallback selection
-    all_products = (
+    # Fetch real products (with supplier eager-loaded) and filter by preferred suppliers if specified
+    prod_query = (
         db.query(models.Product)
         .options(joinedload(models.Product.supplier))
         .filter(models.Product.base_price > 0)
-        .order_by(models.Product.id)
-        .all()
     )
+    if req.preferred_supplier_ids:
+        prod_query = prod_query.filter(models.Product.supplier_id.in_(req.preferred_supplier_ids))
+    all_products = prod_query.order_by(models.Product.id).all()
     if not all_products:
-        all_products = db.query(models.Product).options(joinedload(models.Product.supplier)).all()
+        fallback_q = db.query(models.Product).options(joinedload(models.Product.supplier))
+        if req.preferred_supplier_ids:
+            fallback_q = fallback_q.filter(models.Product.supplier_id.in_(req.preferred_supplier_ids))
+        all_products = fallback_q.all()
 
     # Round-robin across suppliers so AI/fallback gets varied real hardware items
     by_supplier: Dict[int, list] = {}

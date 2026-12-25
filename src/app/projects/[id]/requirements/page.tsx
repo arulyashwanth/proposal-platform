@@ -9,7 +9,7 @@ import { SourceReference } from '@/components/ai/SourceReference';
 import { Button, Card, CardHeader, CardTitle, CardContent, Table, TableHead, TableBody, TableRow, TableHead2, TableCell, Badge, Dialog, Input, Alert } from '@/components/ui';
 import { ProjectRequirement, RequirementStatus } from '@/types';
 import { CheckCircle2, Edit2, ArrowRight, Sparkles, Check, FileText, AlertTriangle, RefreshCw, ShieldCheck, Wrench, Plus, Minus, Package } from 'lucide-react';
-import { api, ValidationRuleResult, HardwareMatchResult } from '@/lib/api';
+import { api, ApiSupplier, ValidationRuleResult, HardwareMatchResult } from '@/lib/api';
 
 export default function RequirementsPage() {
   const params = useParams();
@@ -24,6 +24,14 @@ export default function RequirementsPage() {
   const [validationResult, setValidationResult] = useState<ValidationRuleResult | null>(null);
   const [hardwareMatch, setHardwareMatch] = useState<HardwareMatchResult | null>(null);
   const [isMatchingHardware, setIsMatchingHardware] = useState(false);
+  const [suppliers, setSuppliers] = useState<ApiSupplier[]>([]);
+  const [supplierDropdownOpen, setSupplierDropdownOpen] = useState(false);
+
+  useEffect(() => {
+    api.getSuppliers().then((res) => {
+      if (res) setSuppliers(res);
+    });
+  }, []);
 
   async function runHardwareMatch(specs: Record<string, any>) {
     setIsMatchingHardware(true);
@@ -194,6 +202,77 @@ export default function RequirementsPage() {
           </p>
         </Card>
       </div>
+
+      {/* Preferred Supplier Selection before AI Product Recommendations */}
+      <Card>
+        <CardContent className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h4 className="text-sm font-semibold text-slate-800">Preferred Suppliers for AI Recommendations</h4>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Select one or more suppliers to restrict AI product recommendations to their catalogs, or leave as All Suppliers.
+            </p>
+          </div>
+          <div className="relative min-w-[280px]">
+            <button
+              type="button"
+              onClick={() => setSupplierDropdownOpen((o) => !o)}
+              className="w-full h-9 border border-slate-300 rounded px-3 text-sm bg-white text-slate-700 flex items-center justify-between focus:outline-none focus:ring-2 focus:ring-blue-500"
+            >
+              <span className="truncate">
+                {!project.preferredSupplierIds || project.preferredSupplierIds.length === 0
+                  ? 'All Suppliers (Default)'
+                  : `${project.preferredSupplierIds.length} supplier${project.preferredSupplierIds.length > 1 ? 's' : ''} selected`}
+              </span>
+              <span className="text-xs text-slate-400 ml-2">▼</span>
+            </button>
+            {supplierDropdownOpen && (
+              <div className="absolute right-0 mt-1 w-full bg-white border border-slate-200 rounded-lg shadow-lg z-30 max-h-64 overflow-y-auto p-2 space-y-1">
+                <label className="flex items-center gap-2 px-2 py-1.5 rounded hover:bg-slate-50 cursor-pointer text-sm font-medium text-slate-700 border-b border-slate-100 pb-2">
+                  <input
+                    type="checkbox"
+                    checked={!project.preferredSupplierIds || project.preferredSupplierIds.length === 0}
+                    onChange={() =>
+                      dispatch({
+                        type: 'UPDATE_PROJECT',
+                        payload: { id: projectId, updates: { preferredSupplierIds: [] } },
+                      })
+                    }
+                  />
+                  <span>All Suppliers (Default)</span>
+                </label>
+                {suppliers.map((s) => {
+                  const selectedIds = project.preferredSupplierIds || [];
+                  const isChecked = selectedIds.includes(s.id);
+                  return (
+                    <label
+                      key={s.id}
+                      className="flex items-center justify-between gap-2 px-2 py-1.5 rounded hover:bg-slate-50 cursor-pointer text-sm text-slate-700"
+                    >
+                      <span className="flex items-center gap-2 truncate">
+                        <input
+                          type="checkbox"
+                          checked={isChecked}
+                          onChange={() => {
+                            const next = isChecked
+                              ? selectedIds.filter((id) => id !== s.id)
+                              : [...selectedIds, s.id];
+                            dispatch({
+                              type: 'UPDATE_PROJECT',
+                              payload: { id: projectId, updates: { preferredSupplierIds: next } },
+                            });
+                          }}
+                        />
+                        <span className="truncate">{s.name}</span>
+                      </span>
+                      <span className="text-xs text-slate-400 shrink-0">{s.product_count ?? 0}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </CardContent>
+      </Card>
 
       {validationResult && (
         <Alert variant={validationResult.valid ? 'success' : 'warning'} title="FastAPI Regulatory & Technical Validation">
