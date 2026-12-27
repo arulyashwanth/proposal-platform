@@ -5,8 +5,8 @@ import { useParams, useRouter } from 'next/navigation';
 import { useApp, useProject } from '@/context/AppContext';
 import { Button, Card, CardHeader, CardTitle, CardContent, Badge, Table, TableHead, TableBody, TableRow, TableHead2, TableCell, Alert } from '@/components/ui';
 import { formatCurrency } from '@/lib/utils';
-import { Sparkles, Check, RefreshCw, ArrowRight, Package } from 'lucide-react';
-import { api, QuotationDraftResult } from '@/lib/api';
+import { Sparkles, Check, RefreshCw, ArrowRight, Package, Layers } from 'lucide-react';
+import { api, HardwareMatchResult, QuotationDraftResult } from '@/lib/api';
 
 export default function RecommendationsPage() {
   const params = useParams();
@@ -17,6 +17,7 @@ export default function RecommendationsPage() {
 
   const [isGenerating, setIsGenerating] = useState(false);
   const [aiDraftResult, setAiDraftResult] = useState<QuotationDraftResult | null>(null);
+  const [hardwareMatch, setHardwareMatch] = useState<HardwareMatchResult | null>(null);
   const [accepted, setAccepted] = useState(false);
 
   const buildReqSpecs = () => {
@@ -53,14 +54,18 @@ export default function RecommendationsPage() {
     async function fetchAiDraft() {
       if (!project || !project.backendEnquiryId) return;
       setIsGenerating(true);
-      const res = await api.generateQuotation(
-        project.backendEnquiryId,
-        'full',
-        buildReqSpecs(),
-        project.preferredSupplierIds
-      );
+      const [res, hwRes] = await Promise.all([
+        api.generateQuotation(
+          project.backendEnquiryId,
+          'full',
+          buildReqSpecs(),
+          project.preferredSupplierIds
+        ),
+        api.matchHardwareSets(project.projectType || 'Commercial', buildReqSpecs()),
+      ]);
       if (active) {
         if (res) setAiDraftResult(res);
+        if (hwRes) setHardwareMatch(hwRes);
         setIsGenerating(false);
       }
     }
@@ -244,6 +249,114 @@ export default function RecommendationsPage() {
               )}
             </TableBody>
           </Table>
+        </CardContent>
+      </Card>
+
+      {/* Hardware Sets & Components Breakdown */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Layers className="h-4 w-4 text-purple-600" />
+            Hardware Sets &amp; Components ({hardwareMatch?.all_scored?.length ? hardwareMatch.all_scored.length : selection.length > 0 ? 1 : 0})
+          </CardTitle>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Each hardware set and the components included under it (matching the Hardware Set Schedule in the Excel export).
+          </p>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {hardwareMatch && hardwareMatch.all_scored.length > 0 ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {hardwareMatch.all_scored.map((hw) => {
+                const components =
+                  hw.component_hits && hw.component_hits.length > 0
+                    ? hw.component_hits
+                    : (hw.specifications || '')
+                        .split(/[,\n;|—]+/)
+                        .map((s) => s.trim())
+                        .filter(Boolean);
+                return (
+                  <div
+                    key={hw.id}
+                    className="border border-slate-200 rounded-lg p-4 bg-slate-50/50 space-y-2"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <h4 className="text-sm font-semibold text-slate-800">{hw.name}</h4>
+                        <p className="text-xs text-slate-500">
+                          {hw.category} &bull; {hw.door_type}
+                        </p>
+                      </div>
+                      <Badge variant={hw.is_exact_match ? 'success' : 'neutral'}>
+                        {hw.match_pct}% Match
+                      </Badge>
+                    </div>
+                    {hw.specifications && (
+                      <p className="text-xs text-slate-600">{hw.specifications}</p>
+                    )}
+                    <div>
+                      <p className="text-[11px] font-semibold text-slate-500 uppercase mb-1">
+                        Components ({components.length})
+                      </p>
+                      {components.length === 0 ? (
+                        <p className="text-xs text-slate-400">No components listed.</p>
+                      ) : (
+                        <div className="flex flex-wrap gap-1.5">
+                          {components.map((comp, idx) => (
+                            <span
+                              key={`${hw.id}-comp-${idx}`}
+                              className="text-xs bg-white border border-slate-200 text-slate-700 px-2 py-0.5 rounded"
+                            >
+                              {comp}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : selection.length > 0 ? (
+            <div className="border border-slate-200 rounded-lg p-4 bg-slate-50/50 space-y-3">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h4 className="text-sm font-semibold text-slate-800">HARDWARE SET - MAIN</h4>
+                  <p className="text-xs text-slate-500">
+                    {project.projectType} &bull; {project.estimatedDoorQuantity || selection[0]?.quantity || 1} Doors
+                  </p>
+                </div>
+                <Badge variant="success">Generated Set</Badge>
+              </div>
+              <div>
+                <p className="text-[11px] font-semibold text-slate-500 uppercase mb-2">
+                  Components ({selection.length})
+                </p>
+                <div className="divide-y divide-slate-200 bg-white border border-slate-200 rounded-md">
+                  {selection.map((item: any, idx: number) => (
+                    <div
+                      key={`hw-main-${item.product_id}-${idx}`}
+                      className="px-3 py-2 flex items-center justify-between gap-3 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-medium text-slate-800 truncate">{item.product_name}</p>
+                        <p className="text-slate-400 font-mono">
+                          {item.sku || `ID-${item.product_id}`} &bull; {item.supplier_name || 'Supplier'}
+                        </p>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <span className="font-semibold text-slate-700">Qty: {item.quantity}</span>
+                        <span className="text-slate-400 ml-2">({formatCurrency(item.unit_price || 0)})</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          ) : (
+            <p className="text-sm text-slate-400 py-4 text-center">
+              Generate a quotation draft above to view its hardware set and components.
+            </p>
+          )}
         </CardContent>
       </Card>
     </div>
