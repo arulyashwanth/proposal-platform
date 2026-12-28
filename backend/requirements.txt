@@ -1,6 +1,7 @@
 fastapi
 uvicorn
 psycopg2-binary
+psycopg[binary]
 pinecone
 langchain
 langchain-core
@@ -16,3 +17,4 @@ langchain-pinecone
 tiktoken
 jinja2
 fpdf2
+openpyxl
