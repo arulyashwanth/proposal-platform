@@ -817,10 +817,27 @@ async def download_quotation_pdf(quotation_id: str, db: Session = Depends(get_db
     )
 
 @app.post("/api/quotations/export-excel", tags=["Quotations"])
-async def export_quotation_excel(req: ExportQuotation):
+async def export_quotation_excel(req: ExportQuotation, db: Session = Depends(get_db)):
     """Generate Excel directly from frontend state to ensure 100% match."""
     from document_generator import generate_quotation_excel
-    
+
+    matched_hw = dict(req.matched_hardware_set) if req.matched_hardware_set else None
+    if matched_hw and not matched_hw.get("components"):
+        spec_text = str(matched_hw.get("specifications") or "")
+        # Pull structured components + unit prices from the base template set in hardware_sets
+        all_hw = db.query(models.HardwareSet).all()
+        for hw in all_hw:
+            if hw.name and hw.name in spec_text and hw.name != matched_hw.get("name"):
+                # Read JSONB components column directly via SQLAlchemy text query
+                from sqlalchemy import text as _sa_text
+                row = db.execute(
+                    _sa_text("SELECT components FROM hardware_sets WHERE id = :id"),
+                    {"id": hw.id},
+                ).fetchone()
+                if row and row[0]:
+                    matched_hw["components"] = row[0]
+                    break
+
     doc = generate_quotation_excel(
         quotation_ref=req.reference_id,
         project_name=req.project_name,
@@ -828,7 +845,7 @@ async def export_quotation_excel(req: ExportQuotation):
         items=[it.dict() for it in req.items],
         cost_summary=req.cost_summary.dict(),
         notes=req.notes,
-        matched_hardware_set=req.matched_hardware_set,
+        matched_hardware_set=matched_hw,
     )
 
     return FileResponse(

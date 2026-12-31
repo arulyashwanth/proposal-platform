@@ -45,6 +45,9 @@ def extract_hardware_sets(template_dir: Path) -> list[dict]:
                             rooms.append(str(r[2]).strip())
                     else:
                         if c0 and any(r[1:6]):
+                            unit_price = 0.0
+                            if len(r) > 6 and isinstance(r[6], (int, float)):
+                                unit_price = round(float(r[6]), 2)
                             components.append({
                                 "item": c0,
                                 "item_code": str(r[1] or "").strip(),
@@ -52,6 +55,7 @@ def extract_hardware_sets(template_dir: Path) -> list[dict]:
                                 "brand": str(r[3] or "").strip(),
                                 "unit": str(r[4] or "").strip(),
                                 "qty": r[5] if isinstance(r[5], (int, float)) else 1,
+                                "unit_price": unit_price,
                             })
                     j += 1
                 if components:

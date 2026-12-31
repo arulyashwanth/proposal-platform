@@ -436,13 +436,8 @@ def generate_quotation_excel(
                 ws_hw[f"{c}{r}"] = None
 
         next_free_row = sets_row + 2
+        hw2_total = 0.0
         if matched_hardware_set:
-            ws_hw["B11"] = 2
-            ws_hw["C11"] = sanitize(str(matched_hardware_set.get("name", "Matched Hardware Set")))
-            ws_hw["D11"] = 1
-            ws_hw["E11"] = 0
-            ws_hw["G11"] = 0
-
             # Append matched hardware set block right below HARDWARE MAIN
             hdr_r = next_free_row
             ws_hw.cell(hdr_r, 1, sanitize(str(matched_hardware_set.get("name", "Matched Hardware Set"))))
@@ -455,31 +450,68 @@ def generate_quotation_excel(
             comps = matched_hardware_set.get("components") or []
             if not comps and matched_hardware_set.get("specifications"):
                 comps = [
-                    {"item": "Component", "item_code": "-", "description": part.strip(), "brand": "-", "unit": "Nos.", "qty": 1}
+                    {"item": "Component", "item_code": "-", "description": part.strip(), "brand": "-", "unit": "Nos.", "qty": 1, "unit_price": 0.0}
                     for part in str(matched_hardware_set["specifications"]).split(";")
                     if part.strip()
                 ]
-            comp_r = hdr_r + 3
+            comp_start_r = hdr_r + 3
+            comp_r = comp_start_r
             for comp in comps:
                 if hw_item_height is not None:
                     ws_hw.row_dimensions[comp_r].height = hw_item_height
                 for c_idx in range(1, 9):
                     _apply_saved_style(ws_hw.cell(comp_r, c_idx), hw_item_style_objs[c_idx - 1])
                 if isinstance(comp, dict):
+                    qty_val = comp.get("qty", 1) or 1
+                    price_val = round(float(comp.get("unit_price", 0) or 0), 2)
+                    line_val = round(qty_val * price_val, 2)
                     ws_hw.cell(comp_r, 1, sanitize(str(comp.get("item", "Component"))))
                     ws_hw.cell(comp_r, 2, sanitize(str(comp.get("item_code", "-"))))
                     ws_hw.cell(comp_r, 3, sanitize(str(comp.get("description", ""))))
                     ws_hw.cell(comp_r, 4, sanitize(str(comp.get("brand", "Mekatron"))))
                     ws_hw.cell(comp_r, 5, sanitize(str(comp.get("unit", "Nos."))))
-                    ws_hw.cell(comp_r, 6, comp.get("qty", 1))
+                    ws_hw.cell(comp_r, 6, qty_val)
+                    ws_hw.cell(comp_r, 7, price_val)
+                    ws_hw.cell(comp_r, 8, f"=F{comp_r}*G{comp_r}")
+                    hw_cached[f"H{comp_r}"] = line_val
+                    hw2_total += line_val
                 else:
                     ws_hw.cell(comp_r, 1, "Component")
                     ws_hw.cell(comp_r, 3, sanitize(str(comp)))
                     ws_hw.cell(comp_r, 5, "Nos.")
                     ws_hw.cell(comp_r, 6, 1)
+                    ws_hw.cell(comp_r, 7, 0.0)
+                    ws_hw.cell(comp_r, 8, f"=F{comp_r}*G{comp_r}")
+                    hw_cached[f"H{comp_r}"] = 0.0
                 comp_r += 1
-            next_free_row = comp_r
 
+            hw2_total = round(hw2_total, 2)
+            hw2_last_r = max(comp_start_r, comp_r - 1)
+            hw2_sets_r = comp_r
+            if hw_sets_height is not None:
+                ws_hw.row_dimensions[hw2_sets_r].height = hw_sets_height
+            for c_idx in range(1, 9):
+                _apply_saved_style(ws_hw.cell(hw2_sets_r, c_idx), hw_sets_style_objs[c_idx - 1])
+            ws_hw.merge_cells(f"A{hw2_sets_r}:E{hw2_sets_r}")
+            ws_hw[f"A{hw2_sets_r}"] = "# SETS"
+            ws_hw[f"F{hw2_sets_r}"] = 1
+            ws_hw[f"G{hw2_sets_r}"] = f"=SUM(H{comp_start_r}:H{hw2_last_r})"
+            ws_hw[f"H{hw2_sets_r}"] = f"=F{hw2_sets_r}*G{hw2_sets_r}"
+            hw_cached[f"G{hw2_sets_r}"] = hw2_total
+            hw_cached[f"H{hw2_sets_r}"] = hw2_total
+
+            ws_hw["B11"] = 2
+            ws_hw["C11"] = sanitize(str(matched_hardware_set.get("name", "Matched Hardware Set")))
+            ws_hw["D11"] = f"=F{hw2_sets_r}"
+            ws_hw["E11"] = f"=G{hw2_sets_r}"
+            ws_hw["G11"] = "=D11*E11"
+            hw_cached["D11"] = 1
+            hw_cached["E11"] = hw2_total
+            hw_cached["G11"] = hw2_total
+
+            next_free_row = hw2_sets_r + 1
+
+        grand_hw_total = round(items_total + hw2_total, 2)
         ws_hw["C15"] = "TOTAL"
         ws_hw["D15"] = "=SUM(D10:D14)"
         ws_hw["G15"] = "=SUM(G10:G14)"
@@ -490,8 +522,21 @@ def generate_quotation_excel(
         hw_cached["E10"] = items_total
         hw_cached["G10"] = items_total
         hw_cached["D15"] = 2 if matched_hardware_set else 1
-        hw_cached["G15"] = items_total
+        hw_cached["G15"] = grand_hw_total
         cached_values["HWS - FOR ELIE "] = hw_cached
+
+        if "COVER LETTER" in wb.sheetnames and hw2_total > 0:
+            new_disc = round(grand_hw_total * discount_pct / 100.0, 2) if use_disc_formula else discount
+            new_sub = round(grand_hw_total - new_disc, 2)
+            new_vat = round(new_sub * tax_pct / 100.0, 2)
+            new_net = round(new_sub + new_vat, 2)
+            cached_values["COVER LETTER"] = {
+                "D23": grand_hw_total,
+                "D24": new_disc,
+                "D25": new_sub,
+                "D26": new_vat,
+                "D27": new_net,
+            }
 
         if old_hw_max >= next_free_row:
             ws_hw.delete_rows(next_free_row, old_hw_max - next_free_row + 1)
