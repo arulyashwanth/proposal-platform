@@ -83,7 +83,8 @@ export default function ProposalPreparationPage() {
         client_name: project.customer || 'Valued Client',
         items,
         cost_summary,
-        notes: `${deliveryText}${termsText}`
+        notes: `${deliveryText}${termsText}`,
+        matched_hardware_set: project.matchedHardwareSet || null,
       };
 
       const blob = await api.exportExcel(data);

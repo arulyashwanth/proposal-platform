@@ -18,8 +18,34 @@ export default function SupplierPricesPage() {
 
   // Upload modal state
   const [selectedSupplier, setSelectedSupplier] = useState('1');
+  const [selectedProjectTypes, setSelectedProjectTypes] = useState<string[]>(['Commercial']);
   const [isProcessing, setIsProcessing] = useState(false);
   const [processStep, setProcessStep] = useState(0);
+
+  const PROJECT_TYPE_OPTIONS = [
+    'Commercial',
+    'Residential',
+    'Healthcare',
+    'Education',
+    'Industrial',
+    'Mixed Use',
+    'Government',
+    'Hospitality',
+  ];
+
+  const loadSupplierProjectTypes = (supId: string) => {
+    try {
+      const raw = localStorage.getItem('mekatron_supplier_project_types');
+      if (raw) {
+        const map = JSON.parse(raw) as Record<string, string[]>;
+        if (Array.isArray(map[supId]) && map[supId].length > 0) {
+          setSelectedProjectTypes(map[supId]);
+          return;
+        }
+      }
+    } catch {}
+    setSelectedProjectTypes(['Commercial']);
+  };
 
   // Load from backend on mount
   useEffect(() => {
@@ -58,6 +84,14 @@ export default function SupplierPricesPage() {
   const handleUploadSubmit = async () => {
     setIsProcessing(true);
     setProcessStep(1); // Uploaded
+
+    // Save supplier -> project types mapping for default selection on new projects
+    try {
+      const raw = localStorage.getItem('mekatron_supplier_project_types');
+      const map: Record<string, string[]> = raw ? JSON.parse(raw) : {};
+      map[selectedSupplier] = selectedProjectTypes;
+      localStorage.setItem('mekatron_supplier_project_types', JSON.stringify(map));
+    } catch {}
 
     // Call backend to update supplier pricing
     const supIdNum = parseInt(selectedSupplier, 10) || 1;
@@ -101,11 +135,6 @@ export default function SupplierPricesPage() {
           <div>
             <div className="flex items-center gap-2">
               <h2 className="text-lg font-semibold text-slate-800">Supplier Price Lists</h2>
-              {backendSynced && (
-                <span className="flex items-center gap-1 text-[11px] bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-full font-medium">
-                  <CheckCircle2 className="h-3 w-3" /> Live Backend Sync
-                </span>
-              )}
             </div>
             <p className="text-sm text-slate-500 mt-0.5">Manage trade supplier pricing catalogues and AED currency schedules</p>
           </div>
@@ -160,7 +189,7 @@ export default function SupplierPricesPage() {
                     {s.status === 'Requires Review' && <Badge variant="error">Requires Review</Badge>}
                   </TableCell>
                   <TableCell>
-                    <Button size="sm" variant="outline" onClick={() => { setSelectedSupplier(s.id); setShowUploadModal(true); setProcessStep(0); }} className="gap-1 text-xs">
+                    <Button size="sm" variant="outline" onClick={() => { setSelectedSupplier(s.id); loadSupplierProjectTypes(s.id); setShowUploadModal(true); setProcessStep(0); }} className="gap-1 text-xs">
                       <RefreshCw className="h-3 w-3" /> Update
                     </Button>
                   </TableCell>
@@ -183,13 +212,41 @@ export default function SupplierPricesPage() {
             <label className="text-xs font-semibold text-slate-500 uppercase">Select Supplier</label>
             <select
               value={selectedSupplier}
-              onChange={(e) => setSelectedSupplier(e.target.value)}
+              onChange={(e) => {
+                setSelectedSupplier(e.target.value);
+                loadSupplierProjectTypes(e.target.value);
+              }}
               className="w-full h-9 border border-slate-300 rounded px-3 text-sm mt-1 focus:outline-none focus:ring-2 focus:ring-blue-500"
             >
               {suppliers.map((s) => (
                 <option key={s.id} value={s.id}>{s.name} ({s.code})</option>
               ))}
             </select>
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-slate-500 uppercase block mb-1.5">
+              Project Types (Default Supplier Mapping)
+            </label>
+            <div className="grid grid-cols-2 gap-2 border border-slate-200 rounded-lg p-3 bg-slate-50">
+              {PROJECT_TYPE_OPTIONS.map((pt) => {
+                const checked = selectedProjectTypes.includes(pt);
+                return (
+                  <label key={pt} className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() =>
+                        setSelectedProjectTypes((prev) =>
+                          checked ? prev.filter((t) => t !== pt) : [...prev, pt]
+                        )
+                      }
+                    />
+                    <span>{pt}</span>
+                  </label>
+                );
+              })}
+            </div>
           </div>
 
           <div className="border-2 border-dashed border-slate-300 rounded-lg p-6 text-center hover:border-blue-400 bg-slate-50">

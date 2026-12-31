@@ -354,6 +354,12 @@ export const api = {
     return fetchJson<any[]>(`/api/enquiries${qs}`);
   },
 
+  async deleteEnquiry(enquiryId: number) {
+    return fetchJson<{ deleted: boolean; enquiry_id: number }>(`/api/enquiries/${enquiryId}`, {
+      method: 'DELETE',
+    });
+  },
+
   // Requirements Validation
   async validateRequirements(projectType: string, specifications: Record<string, any>): Promise<ValidationRuleResult | null> {
     return fetchJson<ValidationRuleResult>('/api/requirements/validate', {

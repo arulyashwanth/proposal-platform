@@ -221,11 +221,25 @@ export default function NewProjectPage() {
         '✓ Ready for requirement review',
       ]);
 
+      // Pre-select suppliers mapped to this projectType
+      let defaultSupplierIds: number[] = [];
+      try {
+        const rawMap = localStorage.getItem('mekatron_supplier_project_types');
+        if (rawMap) {
+          const map = JSON.parse(rawMap) as Record<string, string[]>;
+          defaultSupplierIds = Object.entries(map)
+            .filter(([, types]) => Array.isArray(types) && types.includes(formData.projectType))
+            .map(([supId]) => Number(supId))
+            .filter((id) => !Number.isNaN(id) && id > 0);
+        }
+      } catch {}
+
       // Create Project and redirect
       const newProjectId = backendEnquiryId ? `enq-${backendEnquiryId}` : `proj-${generateId()}`;
       const newProj = {
         id: newProjectId,
         backendEnquiryId: backendEnquiryId,
+        preferredSupplierIds: defaultSupplierIds,
         name: formData.name || `${formData.projectType} Project`,
         reference: formData.reference,
         customer: formData.customer || 'Client',

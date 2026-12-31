@@ -38,6 +38,7 @@ interface AppState {
 type Action =
   | { type: 'SET_PROJECTS'; payload: Project[] }
   | { type: 'CREATE_PROJECT'; payload: Project }
+  | { type: 'DELETE_PROJECT'; payload: string }
   | { type: 'UPDATE_PROJECT'; payload: { id: string; updates: Partial<Project> } }
   | { type: 'CONFIRM_REQUIREMENT'; payload: { projectId: string; requirementId: string } }
   | { type: 'EDIT_REQUIREMENT'; payload: { projectId: string; requirementId: string; value: string; status: RequirementStatus } }
@@ -99,6 +100,9 @@ function reducer(state: AppState, action: Action): AppState {
 
     case 'CREATE_PROJECT':
       return { ...state, projects: [...state.projects, action.payload] };
+
+    case 'DELETE_PROJECT':
+      return { ...state, projects: state.projects.filter((p) => p.id !== action.payload) };
 
     case 'UPDATE_PROJECT':
       return {

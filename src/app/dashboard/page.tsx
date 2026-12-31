@@ -10,8 +10,9 @@ import { Project, ProjectType } from '@/types';
 import Link from 'next/link';
 import {
   PlusCircle, FolderOpen, Clock, CheckCircle2, Send, TrendingUp,
-  Search, Filter, ArrowRight, Calendar, AlertTriangle,
+  Search, Filter, ArrowRight, Calendar, AlertTriangle, Trash2,
 } from 'lucide-react';
+import { api } from '@/lib/api';
 
 // ============================================================
 // Summary Cards
@@ -41,15 +42,15 @@ function SummaryCard({
 // Projects Table
 // ============================================================
 const STATUS_FILTER_OPTIONS = [
-  'All', 'Draft', 'Requirements', 'AI Analysis', 'Requirement Review',
+  'All Statuses', 'Draft', 'Requirements', 'AI Analysis', 'Requirement Review',
   'Product Selection', 'Pricing', 'Proposal Draft', 'Human Review', 'Approval', 'Submitted',
 ];
-const TYPE_FILTER_OPTIONS: ('All' | ProjectType)[] = [
-  'All', 'Commercial', 'Residential', 'Healthcare', 'Education', 'Industrial', 'Mixed Use', 'Government', 'Hospitality',
+const TYPE_FILTER_OPTIONS: ('All Types' | ProjectType)[] = [
+  'All Types', 'Commercial', 'Residential', 'Healthcare', 'Education', 'Industrial', 'Mixed Use', 'Government', 'Hospitality',
 ];
-const STAGE_FILTER_OPTIONS = ['All', 'Design / Specification', 'Tender', 'Job-in-Hand'];
+const STAGE_FILTER_OPTIONS = ['All Stages', 'Design / Specification', 'Tender', 'Job-in-Hand'];
 
-function ProjectsTable({ projects }: { projects: Project[] }) {
+function ProjectsTable({ projects, onDelete }: { projects: Project[]; onDelete: (project: Project) => void }) {
   const getDueBadge = (dateStr: string) => {
     const days = getDaysUntil(dateStr);
     if (days < 0) return <span className="text-xs text-red-600 font-medium" suppressHydrationWarning>Overdue</span>;
@@ -77,6 +78,7 @@ function ProjectsTable({ projects }: { projects: Project[] }) {
     <Table>
       <TableHead>
         <tr>
+          <TableHead2 className="w-10"></TableHead2>
           <TableHead2>Project</TableHead2>
           <TableHead2>Customer</TableHead2>
           <TableHead2>Type</TableHead2>
@@ -90,6 +92,17 @@ function ProjectsTable({ projects }: { projects: Project[] }) {
       <TableBody>
         {projects.map((project) => (
           <TableRow key={project.id}>
+            <TableCell>
+              <button
+                type="button"
+                onClick={() => onDelete(project)}
+                title="Delete project"
+                aria-label={`Delete ${project.name}`}
+                className="text-slate-400 hover:text-red-600 p-1 rounded hover:bg-red-50 transition-colors cursor-pointer"
+              >
+                <Trash2 className="h-4 w-4" />
+              </button>
+            </TableCell>
             <TableCell>
               <div>
                 <Link
@@ -148,15 +161,22 @@ function ProjectsTable({ projects }: { projects: Project[] }) {
 // Dashboard Page
 // ============================================================
 export default function DashboardPage() {
-  const { state } = useApp();
+  const { state, dispatch } = useApp();
   const { projects } = state;
   const [search, setSearch] = React.useState('');
-  const [statusFilter, setStatusFilter] = React.useState('All');
-  const [typeFilter, setTypeFilter] = React.useState('All');
-  const [stageFilter, setStageFilter] = React.useState('All');
-  const [ownerFilter, setOwnerFilter] = React.useState('All');
+  const [statusFilter, setStatusFilter] = React.useState('All Statuses');
+  const [typeFilter, setTypeFilter] = React.useState('All Types');
+  const [stageFilter, setStageFilter] = React.useState('All Stages');
+  const [ownerFilter, setOwnerFilter] = React.useState('All Owners');
 
-  const ownerOptions = ['All', ...Array.from(new Set(projects.map((p) => p.owner).filter(Boolean)))];
+  const handleDeleteProject = async (project: Project) => {
+    dispatch({ type: 'DELETE_PROJECT', payload: project.id });
+    if (project.backendEnquiryId) {
+      await api.deleteEnquiry(project.backendEnquiryId);
+    }
+  };
+
+  const ownerOptions = ['All Owners', ...Array.from(new Set(projects.map((p) => p.owner).filter(Boolean)))];
   const activeCount = projects.filter((p) => !['Draft', 'Submitted'].includes(p.status)).length;
   const awaitingReviewCount = projects.filter((p) => ['Human Review', 'Requirement Review'].includes(p.status)).length;
   const readyCount = projects.filter((p) => ['Approval', 'Proposal Draft'].includes(p.status)).length;
@@ -169,10 +189,10 @@ export default function DashboardPage() {
       p.name.toLowerCase().includes(search.toLowerCase()) ||
       p.customer.toLowerCase().includes(search.toLowerCase()) ||
       p.reference.toLowerCase().includes(search.toLowerCase());
-    const matchesStatus = statusFilter === 'All' || p.status === statusFilter;
-    const matchesType = typeFilter === 'All' || p.projectType === typeFilter;
-    const matchesStage = stageFilter === 'All' || p.stage === stageFilter;
-    const matchesOwner = ownerFilter === 'All' || p.owner === ownerFilter;
+    const matchesStatus = statusFilter === 'All Statuses' || p.status === statusFilter;
+    const matchesType = typeFilter === 'All Types' || p.projectType === typeFilter;
+    const matchesStage = stageFilter === 'All Stages' || p.stage === stageFilter;
+    const matchesOwner = ownerFilter === 'All Owners' || p.owner === ownerFilter;
     return matchesSearch && matchesStatus && matchesType && matchesStage && matchesOwner;
   });
 
@@ -297,9 +317,9 @@ export default function DashboardPage() {
                   {ownerOptions.map((o) => <option key={o}>{o}</option>)}
                 </select>
               </div>
-              {(search || statusFilter !== 'All' || typeFilter !== 'All' || stageFilter !== 'All' || ownerFilter !== 'All') && (
+              {(search || statusFilter !== 'All Statuses' || typeFilter !== 'All Types' || stageFilter !== 'All Stages' || ownerFilter !== 'All Owners') && (
                 <button
-                  onClick={() => { setSearch(''); setStatusFilter('All'); setTypeFilter('All'); setStageFilter('All'); setOwnerFilter('All'); }}
+                  onClick={() => { setSearch(''); setStatusFilter('All Statuses'); setTypeFilter('All Types'); setStageFilter('All Stages'); setOwnerFilter('All Owners'); }}
                   className="text-xs text-slate-500 hover:text-slate-700 flex items-center gap-1"
                 >
                   <X className="h-3 w-3" /> Clear filters
@@ -307,7 +327,7 @@ export default function DashboardPage() {
               )}
             </div>
           </div>
-          <ProjectsTable projects={filtered} />
+          <ProjectsTable projects={filtered} onDelete={handleDeleteProject} />
           <div className="px-5 py-3 border-t border-slate-100 bg-slate-50 rounded-b-lg">
             <p className="text-xs text-slate-400">
               Showing {filtered.length} of {projects.length} projects

@@ -10,7 +10,7 @@ import { api, ApiKnowledgeDocument } from '@/lib/api';
 export default function DocumentLibraryPage() {
   const [docs, setDocs] = useState<ApiKnowledgeDocument[]>([]);
   const [search, setSearch] = useState('');
-  const [supplierFilter, setSupplierFilter] = useState('All');
+  const [supplierFilter, setSupplierFilter] = useState('All Suppliers');
 
   useEffect(() => {
     async function loadDocs() {
@@ -22,13 +22,13 @@ export default function DocumentLibraryPage() {
     loadDocs();
   }, []);
 
-  const suppliers = ['All', ...Array.from(new Set(docs.map((d) => d.supplier)))];
+  const suppliers = ['All Suppliers', ...Array.from(new Set(docs.map((d) => d.supplier)))];
 
   const filtered = docs.filter((d) => {
     const q = search.toLowerCase();
     return (
       (!search || d.filename.toLowerCase().includes(q) || d.supplier.toLowerCase().includes(q)) &&
-      (supplierFilter === 'All' || d.supplier === supplierFilter)
+      (supplierFilter === 'All Suppliers' || d.supplier === supplierFilter)
     );
   });
 
@@ -42,9 +42,6 @@ export default function DocumentLibraryPage() {
           <div>
             <div className="flex items-center gap-2">
               <h2 className="text-lg font-semibold text-slate-800">Document Library</h2>
-              <span className="flex items-center gap-1 text-[11px] bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-full font-medium">
-                <CheckCircle2 className="h-3 w-3" /> Real Supplier Catalog Files
-              </span>
             </div>
             <p className="text-sm text-slate-500 mt-0.5">{docs.length} supplier price list &amp; catalog files indexed from backend/DATA</p>
           </div>

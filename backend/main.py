@@ -144,6 +144,7 @@ class ExportQuotation(BaseModel):
     items: List[ExportItem]
     cost_summary: ExportCostSummary
     notes: Optional[str] = None
+    matched_hardware_set: Optional[Dict[str, Any]] = None
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # HEALTH CHECK
@@ -399,6 +400,29 @@ async def get_enquiry(enquiry_id: int, db: Session = Depends(get_db)):
         "status": enquiry.status,
         "quotations": [{"id": q.id, "draft_status": q.draft_status} for q in enquiry.quotations],
     }
+
+
+@app.delete("/api/enquiries/{enquiry_id}", tags=["Enquiries"])
+async def delete_enquiry(enquiry_id: int, db: Session = Depends(get_db)):
+    """Delete an enquiry, its quotations/cost summaries, and its parent project."""
+    enquiry = db.query(models.Enquiry).filter(models.Enquiry.id == enquiry_id).first()
+    if not enquiry:
+        raise HTTPException(status_code=404, detail="Enquiry not found")
+
+    project_id = enquiry.project_id
+    db.query(models.ProjectMetadata).filter(models.ProjectMetadata.enquiry_id == enquiry_id).delete()
+    for q in list(enquiry.quotations):
+        db.query(models.CostSummary).filter(models.CostSummary.quotation_id == q.id).delete()
+        db.query(models.QuotationItem).filter(models.QuotationItem.quotation_id == q.id).delete()
+        db.delete(q)
+
+    db.delete(enquiry)
+    if project_id:
+        proj = db.query(models.Project).filter(models.Project.id == project_id).first()
+        if proj:
+            db.delete(proj)
+    db.commit()
+    return {"deleted": True, "enquiry_id": enquiry_id}
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -803,7 +827,8 @@ async def export_quotation_excel(req: ExportQuotation):
         client_name=req.client_name,
         items=[it.dict() for it in req.items],
         cost_summary=req.cost_summary.dict(),
-        notes=req.notes
+        notes=req.notes,
+        matched_hardware_set=req.matched_hardware_set,
     )
 
     return FileResponse(

@@ -351,6 +351,7 @@ export interface Project {
   requirementsConfirmed: boolean;
   pricingApproved: boolean;
   preferredSupplierIds?: number[];
+  matchedHardwareSet?: any;
   termsAndConditions?: string;
   deliveryDate?: string;
 }

@@ -114,12 +114,16 @@ export default function RecommendationsPage() {
       status: 'Included' as const,
     }));
 
+    const topMatchedSet =
+      hardwareMatch?.exact_matches?.[0] || hardwareMatch?.closest_match || null;
+
     dispatch({
       type: 'UPDATE_PROJECT',
       payload: {
         id: projectId,
         updates: {
           selectedProducts: mappedProducts,
+          matchedHardwareSet: topMatchedSet,
           status: 'Pricing',
         },
       },

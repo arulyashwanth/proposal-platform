@@ -102,11 +102,6 @@ export default function HardwareSetLibraryPage() {
           <div>
             <div className="flex items-center gap-2">
               <h2 className="text-lg font-semibold text-slate-800">Hardware Sets</h2>
-              {backendSynced && (
-                <span className="flex items-center gap-1 text-[11px] bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-full font-medium">
-                  <CheckCircle2 className="h-3 w-3" /> Live Database Library
-                </span>
-              )}
             </div>
             <p className="text-sm text-slate-500 mt-0.5">{hardwareSets.length} pre-configured and custom hybrid hardware set assemblies &bull; Currency: AED (Dirhams)</p>
           </div>

@@ -11,7 +11,7 @@ import { api, ApiProduct } from '@/lib/api';
 export default function ProductLibraryPage() {
   const [products, setProducts] = useState<Product[]>([]);
   const [search, setSearch] = useState('');
-  const [categoryFilter, setCategoryFilter] = useState('All');
+  const [categoryFilter, setCategoryFilter] = useState('All Categories');
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [showAddModal, setShowAddModal] = useState(false);
   const [isSearchingBackend, setIsSearchingBackend] = useState(false);
@@ -60,7 +60,7 @@ export default function ProductLibraryPage() {
   const handleSearchChange = async (query: string) => {
     setSearch(query);
     if (!query.trim()) {
-      const data = await api.getProducts(categoryFilter !== 'All' ? categoryFilter : undefined);
+      const data = await api.getProducts(categoryFilter !== 'All Categories' ? categoryFilter : undefined);
       if (data && data.length > 0) {
         setProducts(
           data.map((p) => ({
@@ -86,7 +86,7 @@ export default function ProductLibraryPage() {
 
     if (query.length >= 2) {
       setIsSearchingBackend(true);
-      const res = await api.searchProducts(query, categoryFilter !== 'All' ? categoryFilter : undefined);
+      const res = await api.searchProducts(query, categoryFilter !== 'All Categories' ? categoryFilter : undefined);
       setIsSearchingBackend(false);
       if (res && res.matched_products) {
         const searchResults: Product[] = res.matched_products.map((mp: any) => ({
@@ -143,13 +143,13 @@ export default function ProductLibraryPage() {
     setNewProdSku('');
   };
 
-  const categories = ['All', ...Array.from(new Set(products.map((p) => p.category)))];
+  const categories = ['All Categories', ...Array.from(new Set(products.map((p) => p.category)))];
 
   const filtered = products.filter((p) => {
     const q = search.toLowerCase();
     return (
       (!search || p.name.toLowerCase().includes(q) || p.code.toLowerCase().includes(q) || p.supplierName.toLowerCase().includes(q)) &&
-      (categoryFilter === 'All' || p.category === categoryFilter)
+      (categoryFilter === 'All Categories' || p.category === categoryFilter)
     );
   });
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
@@ -165,11 +165,6 @@ export default function ProductLibraryPage() {
           <div>
             <div className="flex items-center gap-2">
               <h2 className="text-lg font-semibold text-slate-800">Product Library</h2>
-              {backendSource && (
-                <span className="flex items-center gap-1 text-[11px] bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-full font-medium">
-                  <CheckCircle2 className="h-3 w-3" /> {backendSource}
-                </span>
-              )}
             </div>
             <p className="text-sm text-slate-500 mt-0.5">{products.length} approved products in knowledge base &bull; Currency: AED (Dirhams)</p>
           </div>

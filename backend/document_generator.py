@@ -208,6 +208,7 @@ def generate_quotation_excel(
     cost_summary: Dict[str, Any],
     prepared_by: str = "Mekatron System",
     notes: Optional[str] = None,
+    matched_hardware_set: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, str]:
     """
     Generate a professional Excel quotation with 3 sheets, dynamically sized
@@ -365,8 +366,8 @@ def generate_quotation_excel(
                 _clear_cell(ws_hw.cell(r, c))
 
         # Update Set #01 header & door row without leftover Martial Arts Arena data
-        ws_hw["A18"] = "HARDWARE SET # 01"
-        ws_hw["A19"] = sanitize(f"{project_name} - HARDWARE SCHEDULE")
+        ws_hw["A18"] = "HARDWARE MAIN"
+        ws_hw["A19"] = sanitize(f"{project_name} - HARDWARE MAIN (GENERATED PRODUCTS)")
         ws_hw["A22"] = "-"
         ws_hw["B22"] = "-"
         ws_hw["C22"] = sanitize(project_name)
@@ -425,7 +426,7 @@ def generate_quotation_excel(
 
         # Populate Hardware Sets Summary table (rows 10-15) using live references to sets_row
         ws_hw["B10"] = 1
-        ws_hw["C10"] = "HARDWARE SET - MAIN"
+        ws_hw["C10"] = "HARDWARE MAIN"
         ws_hw["D10"] = f"=F{sets_row}"
         ws_hw["E10"] = f"=G{sets_row}"
         ws_hw["G10"] = "=D10*E10"
@@ -433,6 +434,51 @@ def generate_quotation_excel(
         for r in range(11, 15):
             for c in ["B", "C", "D", "E", "G"]:
                 ws_hw[f"{c}{r}"] = None
+
+        next_free_row = sets_row + 2
+        if matched_hardware_set:
+            ws_hw["B11"] = 2
+            ws_hw["C11"] = sanitize(str(matched_hardware_set.get("name", "Matched Hardware Set")))
+            ws_hw["D11"] = 1
+            ws_hw["E11"] = 0
+            ws_hw["G11"] = 0
+
+            # Append matched hardware set block right below HARDWARE MAIN
+            hdr_r = next_free_row
+            ws_hw.cell(hdr_r, 1, sanitize(str(matched_hardware_set.get("name", "Matched Hardware Set"))))
+            ws_hw.cell(hdr_r + 1, 1, sanitize(str(matched_hardware_set.get("door_type", ""))))
+            col_headers = ["ITEM", "ITEM CODE", "DESCRIPTION", "BRAND", "UNIT", "QTY", "UNIT PRICE", "TOTAL PRICE"]
+            for c_idx, text_val in enumerate(col_headers, 1):
+                cell = ws_hw.cell(hdr_r + 2, c_idx, text_val)
+                _apply_saved_style(cell, hw_sets_style_objs[c_idx - 1])
+
+            comps = matched_hardware_set.get("components") or []
+            if not comps and matched_hardware_set.get("specifications"):
+                comps = [
+                    {"item": "Component", "item_code": "-", "description": part.strip(), "brand": "-", "unit": "Nos.", "qty": 1}
+                    for part in str(matched_hardware_set["specifications"]).split(";")
+                    if part.strip()
+                ]
+            comp_r = hdr_r + 3
+            for comp in comps:
+                if hw_item_height is not None:
+                    ws_hw.row_dimensions[comp_r].height = hw_item_height
+                for c_idx in range(1, 9):
+                    _apply_saved_style(ws_hw.cell(comp_r, c_idx), hw_item_style_objs[c_idx - 1])
+                if isinstance(comp, dict):
+                    ws_hw.cell(comp_r, 1, sanitize(str(comp.get("item", "Component"))))
+                    ws_hw.cell(comp_r, 2, sanitize(str(comp.get("item_code", "-"))))
+                    ws_hw.cell(comp_r, 3, sanitize(str(comp.get("description", ""))))
+                    ws_hw.cell(comp_r, 4, sanitize(str(comp.get("brand", "Mekatron"))))
+                    ws_hw.cell(comp_r, 5, sanitize(str(comp.get("unit", "Nos."))))
+                    ws_hw.cell(comp_r, 6, comp.get("qty", 1))
+                else:
+                    ws_hw.cell(comp_r, 1, "Component")
+                    ws_hw.cell(comp_r, 3, sanitize(str(comp)))
+                    ws_hw.cell(comp_r, 5, "Nos.")
+                    ws_hw.cell(comp_r, 6, 1)
+                comp_r += 1
+            next_free_row = comp_r
 
         ws_hw["C15"] = "TOTAL"
         ws_hw["D15"] = "=SUM(D10:D14)"
@@ -443,12 +489,12 @@ def generate_quotation_excel(
         hw_cached["D10"] = 1
         hw_cached["E10"] = items_total
         hw_cached["G10"] = items_total
-        hw_cached["D15"] = 1
+        hw_cached["D15"] = 2 if matched_hardware_set else 1
         hw_cached["G15"] = items_total
         cached_values["HWS - FOR ELIE "] = hw_cached
 
-        if old_hw_max > sets_row:
-            ws_hw.delete_rows(sets_row + 1, old_hw_max - sets_row)
+        if old_hw_max >= next_free_row:
+            ws_hw.delete_rows(next_free_row, old_hw_max - next_free_row + 1)
 
     # --- 3. Sheet1 (Material Breakdown) ---
     if "Sheet1" in wb.sheetnames:

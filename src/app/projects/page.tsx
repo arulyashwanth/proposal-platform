@@ -6,27 +6,35 @@ import { useApp } from '@/context/AppContext';
 import { StatusBadge } from '@/components/projects/StatusBadge';
 import { Badge, Button, Card, Table, TableHead, TableBody, TableRow, TableHead2, TableCell, EmptyState } from '@/components/ui';
 import { formatDate, getDaysUntil, formatCurrency } from '@/lib/utils';
-import { PlusCircle, FolderOpen, Search, Filter, ArrowRight, SlidersHorizontal } from 'lucide-react';
+import { PlusCircle, FolderOpen, Search, Filter, ArrowRight, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { Project, ProjectType } from '@/types';
+import { api } from '@/lib/api';
 
-const STATUS_OPTIONS = ['All', 'Draft', 'Requirements', 'AI Analysis', 'Requirement Review', 'Product Selection', 'Pricing', 'Proposal Draft', 'Human Review', 'Approval', 'Submitted'];
-const TYPE_OPTIONS: ('All' | ProjectType)[] = ['All', 'Commercial', 'Residential', 'Healthcare', 'Education', 'Industrial', 'Mixed Use', 'Government', 'Hospitality'];
-const STAGE_OPTIONS = ['All', 'Design / Specification', 'Tender', 'Job-in-Hand'];
+const STATUS_OPTIONS = ['All Statuses', 'Draft', 'Requirements', 'AI Analysis', 'Requirement Review', 'Product Selection', 'Pricing', 'Proposal Draft', 'Human Review', 'Approval', 'Submitted'];
+const TYPE_OPTIONS: ('All Types' | ProjectType)[] = ['All Types', 'Commercial', 'Residential', 'Healthcare', 'Education', 'Industrial', 'Mixed Use', 'Government', 'Hospitality'];
+const STAGE_OPTIONS = ['All Stages', 'Design / Specification', 'Tender', 'Job-in-Hand'];
 
 export default function ProjectsPage() {
-  const { state } = useApp();
+  const { state, dispatch } = useApp();
   const [search, setSearch] = useState('');
-  const [status, setStatus] = useState('All');
-  const [type, setType] = useState('All');
-  const [stage, setStage] = useState('All');
+  const [status, setStatus] = useState('All Statuses');
+  const [type, setType] = useState('All Types');
+  const [stage, setStage] = useState('All Stages');
+
+  const handleDeleteProject = async (p: Project) => {
+    dispatch({ type: 'DELETE_PROJECT', payload: p.id });
+    if (p.backendEnquiryId) {
+      await api.deleteEnquiry(p.backendEnquiryId);
+    }
+  };
 
   const filtered = state.projects.filter((p) => {
     const q = search.toLowerCase();
     return (
       (!search || p.name.toLowerCase().includes(q) || p.customer.toLowerCase().includes(q) || p.reference.toLowerCase().includes(q)) &&
-      (status === 'All' || p.status === status) &&
-      (type === 'All' || p.projectType === type) &&
-      (stage === 'All' || p.stage === stage)
+      (status === 'All Statuses' || p.status === status) &&
+      (type === 'All Types' || p.projectType === type) &&
+      (stage === 'All Stages' || p.stage === stage)
     );
   });
 
@@ -71,6 +79,7 @@ export default function ProjectsPage() {
           ) : (
             <Table>
               <TableHead><tr>
+                <TableHead2 className="w-10"></TableHead2>
                 <TableHead2>Project</TableHead2>
                 <TableHead2>Customer</TableHead2>
                 <TableHead2>Type / Stage</TableHead2>
@@ -84,6 +93,17 @@ export default function ProjectsPage() {
               <TableBody>
                 {filtered.map(p => (
                   <TableRow key={p.id}>
+                    <TableCell>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteProject(p)}
+                        title="Delete project"
+                        aria-label={`Delete ${p.name}`}
+                        className="text-slate-400 hover:text-red-600 p-1 rounded hover:bg-red-50 transition-colors cursor-pointer"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </TableCell>
                     <TableCell>
                       <div>
                         <Link href={`/projects/${p.id}`} className="font-medium text-slate-800 hover:text-blue-600 transition-colors">{p.name}</Link>
